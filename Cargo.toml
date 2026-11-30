@@ -44,7 +44,7 @@ async-trait = "0.1"
 # resolve to one sqlx_core, or every `query_as` over a Vector column breaks:
 # bump them together.
 pgvector = { version = "0.4", features = ["sqlx"] }
-evalexpr = "13"
+evalexpr = "14"
 futures-util = "0.3"
 dashmap = "6"
 governor = "0.10"
