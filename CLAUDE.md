@@ -9,8 +9,14 @@ audit, and a ref-rendering UX shell. It is **OSS engineering infrastructure,
 not a standalone product** — no standalone GTM.
 
 Canonical design: `md/design/ione-substrate.md` (integration-fabric framing).
-Strategy context: `.claude/rules/path-2-stream-p.md`.
 App-integration contract: `md/design/app-integration-playbook.md`.
+IONe is domain-agnostic federation infrastructure, not a geospatial product. Sonicata
+(`../sonicata`) is a separate product that draws on IONe and relay; never put product
+or GTM framing into this repo.
+
+Preserve node and tenant boundaries, audit events, auth policy, migration safety, and
+the static UI/API contract. Changes shared with TerraYield (`../eo_ag`) need matching
+issue-level interface contracts in both repos before either side changes.
 
 ## Quickstart
 ```bash
@@ -42,8 +48,10 @@ npm run test:e2e
 Unset `IONE_SKIP_LIVE` to exercise live Ollama generator/critic/router paths.
 
 ## Automation loops
-Three scheduled cloud agents, each driven by a skill in `.agents/skills/`
-(symlinked into `.claude/skills/`):
+Three loops, each driven by a skill in `.agents/skills/` (symlinked into
+`.claude/skills/`). The builder runs from a local launchd job
+(`~/.local/bin/ione-loop.sh`); cloud routines can't push here because the Claude
+GitHub App isn't installed on the `mortonanalytics` account. Don't propose re-linking it.
 
 | Skill | Cadence | Writes |
 |---|---|---|
@@ -59,8 +67,14 @@ Green CI is the only merge authority — no merging on red or pending checks, no
 admin override, and no deploy, release, or version bump from any loop. The
 issue body is the specification, since nobody reads it before the change lands.
 
-Ryan steers by filing issues. `needs-human-auth` on an issue holds it out of the
-loop; no agent applies that label to its own work.
+Ryan steers by filing issues. Hold labels (`deferred`, `needs-human-auth`,
+`blocked-on-infra`) keep an issue out of the loop, and only Ryan applies them.
+A red `main` is fixed before any new work.
+
+Change only what the issue names, by a measured step; never swing to the opposite
+extreme. Commit by explicit paths, never `git add -A`. Run local gates first and push
+once. Test sign-ups use test-domain or plus-alias addresses the backend verifies itself;
+never route logins or verification emails through Ryan.
 
 Enforcement lives in CI, not in skill prose:
 
