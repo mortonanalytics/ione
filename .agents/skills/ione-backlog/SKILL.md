@@ -12,7 +12,7 @@ This loop merges. No human reads the diff before it lands on `main`, so the veri
 Evaluate everything against remote state after `git fetch origin`.
 
 1. **An open `automation-pr` already exists** — that is this run's work. Do not open a second one. Drive it to green and merge it, then stop. A prior run's stalled PR blocks the queue, and unblocking it matters more than starting something new.
-2. **Otherwise** — take the oldest open issue carrying `backlog-ready` and not carrying `needs-human-auth`. `backlog-ready` counts as approval whether Ryan applied it or the `auto-backlog-ready` workflow promoted it from `bug-candidate` or `research-candidate`. `needs-human-auth` is Ryan's manual hold; nothing else applies it.
+2. **Otherwise** — take the oldest open issue carrying `backlog-ready` and no hold label (`deferred`, `needs-human-auth`, `blocked-on-infra`). `backlog-ready` counts as approval whether Ryan applied it or the `auto-backlog-ready` workflow promoted it from `bug-candidate` or `research-candidate`. Hold labels are Ryan's; nothing else applies them.
 3. **`main` CI is red** — fixing `main` is the run's work. Do not layer a feature on a broken base.
 4. **Nothing matches** — stop and say so. A no-op run is a fine outcome.
 
