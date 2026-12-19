@@ -9,11 +9,6 @@ name: Cargo audit
 on:
   schedule:
     - cron: "0 9 * * 1"
-  push:
-    paths:
-      - "Cargo.lock"
-      - "Cargo.toml"
-      - ".github/workflows/audit.yml"
   workflow_dispatch:
 
 permissions:

@@ -1,77 +1,34 @@
 #!/usr/bin/env bash
-# Run locally what CI runs on the runner, under the environment CI runs it in.
+# The merge gate. There is no GitHub Actions CI on pushes or PRs; this script is
+# what "green" means before a merge.
 #
-# During PR #23, eight consecutive green local passes missed a failure that only
-# appeared on GHA: the local machine had a live Ollama the runner did not, so
-# tests took the live path locally and the skip path in CI. The premise of a
-# local mirror — green here means green there — was quietly false.
-#
-# Two properties keep this a mirror rather than a second list that rots:
-#
-#   1. The suite list is read out of .github/workflows/ci.yml, never copied.
-#   2. The workflow's env block is asserted against what this script sets, so
-#      adding a variable to CI without adding it here fails loudly instead of
-#      opening a parity gap.
+# It forces the runner-like environment on purpose: during PR #23, eight green
+# local passes missed a failure because a live Ollama sent tests down the live
+# path. IONE_SKIP_LIVE=1 keeps every run on the skip path.
 #
 # Usage:
-#   scripts/ci-mirror.sh              # everything except the browser job
-#   scripts/ci-mirror.sh --with-e2e   # add the Playwright job
+#   scripts/ci-mirror.sh              # everything except the browser suite
+#   scripts/ci-mirror.sh --with-e2e   # add the Playwright suite
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
 
-WORKFLOW=".github/workflows/ci.yml"
 WITH_E2E=0
 [ "${1:-}" = "--with-e2e" ] && WITH_E2E=1
 
-# ── Environment parity ────────────────────────────────────────────────────────
-#
-# These are ci.yml's top-level `env:` block, verbatim. The assertion below is
-# what makes that claim checkable.
+# ── Environment ───────────────────────────────────────────────────────────────
 export CARGO_TERM_COLOR=always
 export RUST_BACKTRACE=1
 export SQLX_OFFLINE=true
 export IONE_SKIP_LIVE=1
 export DATABASE_URL="${DATABASE_URL:-postgres://ione:ione@localhost:5433/ione}"
 
-expected="CARGO_TERM_COLOR=always IONE_SKIP_LIVE=1 RUST_BACKTRACE=1 SQLX_OFFLINE=true"
-actual="$(python3 - "$WORKFLOW" <<'PY'
-import re, sys
-lines = open(sys.argv[1]).read().splitlines()
-try:
-    start = lines.index("env:") + 1
-except ValueError:
-    sys.exit("ci.yml has no top-level env: block")
-out = []
-for line in lines[start:]:
-    if not line.startswith("  ") or not line.strip():
-        break
-    key, _, value = line.strip().partition(":")
-    out.append(f"{key}={value.strip().strip(chr(34))}")
-print(" ".join(sorted(out)))
-PY
-)"
-
-if [ "$actual" != "$expected" ]; then
-  cat >&2 <<MSG
-Environment parity broken.
-
-  ci.yml sets: $actual
-  this mirror: $expected
-
-A variable in CI that this script does not set is exactly how eight green local
-runs missed a GHA failure. Update the export block above to match, then re-run.
-MSG
-  exit 2
-fi
-
-# CI has no Ollama. If one is reachable here, say so — IONE_SKIP_LIVE=1 keeps
-# this run on the same path the runner takes, but a bare `cargo test` in this
-# shell would not.
+# If a live Ollama is reachable, say so — IONE_SKIP_LIVE=1 keeps this run on the
+# skip path, but a bare `cargo test` in this shell would not.
 ollama="${OLLAMA_BASE_URL:-http://localhost:11434}"
 if curl -fsS --max-time 2 "$ollama" >/dev/null 2>&1; then
-  echo "note: a live Ollama is reachable at $ollama; CI has none."
-  echo "      IONE_SKIP_LIVE=1 is forced here so this run takes the runner's path."
+  echo "note: a live Ollama is reachable at $ollama."
+  echo "      IONE_SKIP_LIVE=1 is forced here so this run takes the skip path."
 fi
 
 failed=()
@@ -95,17 +52,35 @@ step "migrations append-only" bash scripts/check-migrations-immutable.sh
 step "unit tests"           cargo test --lib --bins
 step "phase01_chat"         cargo test --test phase01_chat
 
-suites="$(python3 - "$WORKFLOW" <<'PY'
-import re, sys
-body = open(sys.argv[1]).read()
-match = re.search(r"for p in (.*?); do", body, re.S)
-if not match:
-    sys.exit("could not find the suite list in ci.yml")
-print(" ".join(match.group(1).replace("\\\n", " ").split()))
-PY
-)" || { echo "$suites" >&2; exit 2; }
+# Serial, live DB. --include-ignored, not --ignored: the latter runs ONLY
+# #[ignore]d tests, so a suite with no ignore-gated tests would run none.
+suites="
+  phase02_conversations phase03_workspaces phase04_nws_connector
+  phase05_signals phase05b_rule_diagnostics phase06_critic phase07_routing
+  phase08_auth phase09_delivery phase10_auto_exec phase11_mcp_server
+  phase12_peer phase13_connectors phase13_demo phase14_bindings
+  phase_event_layers phase_geojson_poll phase_map_layers phase_chart_aggregates
+  phase_chart_peer phase_table phase_table_peer phase_document_panels
+  phase_peer_token_refresh phase_push_ingress phase_rule_nested_field
+  phase_workspace_patch phase_federation_hardening audit_export_integration
+  auto_exec_governance_integration catalog_search_integration
+  federation_hardening_regression_integration headless_provisioning_integration
+  integration_oauth_roundtrip integration_peer_manifest integration_telemetry
+  observability_capture_integration observability_push_integration
+  observability_read_integration rbac_integration contract_api_routes
+  contract_demo_workspace contract_errors contract_schema
+  contract_v1_integration peer_credential_integration
+  stub_peer_conformance_integration mcp_conformance_integration
+  identity_broker_integration peer_ref_rendering_integration
+  peer_lifecycle_e2e_integration credential_presentation_integration
+  tool_allowlist_integration mcp_session_integration
+  peer_join_followups_integration peer_projection_contract_integration
+  whoami_and_error_mapping_integration rls_enforcement_integration
+  health_ready_integration graceful_shutdown_integration
+  list_limit_clamp_integration
+"
 
-echo "── integration suites ($(echo "$suites" | wc -w | tr -d ' ') read from $WORKFLOW)"
+echo "── integration suites ($(echo "$suites" | wc -w | tr -d ' '))"
 for p in $suites; do
   if ! out="$(cargo test --test "$p" -- --include-ignored --test-threads=1 2>&1)"; then
     failed+=("$p")
@@ -115,6 +90,8 @@ for p in $suites; do
     echo "=== $p $(echo "$out" | grep -E '^test result' | tail -1)"
   fi
 done
+
+step "release build"        cargo build --release --bin ione
 
 # ── playwright e2e ────────────────────────────────────────────────────────────
 if [ "$WITH_E2E" = 1 ]; then
@@ -126,9 +103,9 @@ fi
 
 echo
 if [ ${#failed[@]} -eq 0 ]; then
-  echo "CI mirror: everything green under the runner's environment."
-  [ "$WITH_E2E" = 1 ] || echo "The browser job did not run here; CI will run it."
+  echo "Merge gate: everything green."
+  [ "$WITH_E2E" = 1 ] || echo "The Playwright suite did not run; pass --with-e2e before merging UI or browser-contract changes."
   exit 0
 fi
-echo "CI mirror: ${#failed[@]} failure(s): ${failed[*]}"
+echo "Merge gate: ${#failed[@]} failure(s): ${failed[*]}"
 exit 1
