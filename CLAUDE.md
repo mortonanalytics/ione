@@ -41,8 +41,8 @@ DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
 # Playwright e2e:
 npm run test:e2e
 
-# Everything CI runs, under CI's environment (suite list and env block are
-# read out of ci.yml, so the mirror cannot drift from it):
+# The merge gate (fmt, clippy, check, migrations, unit, every integration
+# suite, release build; --with-e2e adds Playwright):
 ./scripts/ci-mirror.sh [--with-e2e]
 ```
 Unset `IONE_SKIP_LIVE` to exercise live Ollama generator/critic/router paths.
@@ -57,14 +57,15 @@ GitHub App isn't installed on the `mortonanalytics` account. Don't propose re-li
 |---|---|---|
 | `ione-scout` | Mon, Thu | `research-candidate` issues — OLAP, OLTP, data connections, federated data, edge, app support |
 | `ione-triage` | Mon, Wed, Fri | reproduces inbound `bug` reports into `bug-candidate` issues |
-| `ione-backlog` | Mon, Wed, Fri | one `backlog-ready` issue → `automation-pr` → green CI → squash merge |
+| `ione-backlog` | Mon, Wed, Fri | one `backlog-ready` issue → `automation-pr` → green local gate → squash merge |
 
 The loop is autonomous end to end. `auto-backlog-ready.yml` promotes
 `bug-candidate` and `research-candidate` to `backlog-ready`, and the builder
-merges its own PR once CI is green. Nothing waits on a human.
+merges its own PR once the local gate is green. Nothing waits on a human.
 
-Green CI is the only merge authority — no merging on red or pending checks, no
-admin override, and no deploy, release, or version bump from any loop. The
+There is no GitHub Actions CI on pushes or PRs. A green `./scripts/ci-mirror.sh`
+run, recorded in the PR body, is the only merge authority — no merging on a red or
+skipped gate, no admin override, and no deploy, release, or version bump from any loop. The
 issue body is the specification, since nobody reads it before the change lands.
 
 Ryan steers by filing issues. Hold labels (`deferred`, `needs-human-auth`,
@@ -76,16 +77,13 @@ extreme. Commit by explicit paths, never `git add -A`. Run local gates first and
 once. Test sign-ups use test-domain or plus-alias addresses the backend verifies itself;
 never route logins or verification emails through Ryan.
 
-Enforcement lives in CI, not in skill prose:
+Enforcement lives in the local gate and the scheduled workflows, not in skill prose:
 
 | Workflow | Enforces |
 |---|---|
-| branch protection on `main` | every CI check green before merge, admins included — this is what makes "green CI is the only merge authority" true rather than promised |
-| `pr-issue-link.yml` | every PR cites `Closes #N`, a resolvable `Refs #N`, or `no-issue: <reason>` |
-| `auto-merge.yml` | arms auto-merge at PR open, so the builder can exit instead of waiting out CI inside its run |
 | `loop-liveness.yml` | opens an issue when work is ready and nothing has merged in 7 days |
 | `audit.yml` + `dependabot.yml` | advisories against `Cargo.lock` and weekly bumps across cargo, npm, actions, docker |
-| `scripts/check-migrations-immutable.sh` (in CI) | migrations are append-only — editing an applied one breaks every existing database's checksum |
+| `scripts/check-migrations-immutable.sh` (in `ci-mirror.sh`) | migrations are append-only — editing an applied one breaks every existing database's checksum |
 
 ## Secrets
 `IONE_TOKEN_KEY` / `IONE_WEBHOOK_SECRET_KEY` live in `.env` (gitignored).
