@@ -1,7 +1,7 @@
 # Design — Finishing the RLS org-context sweep
 
 **Date:** 2026-08-29
-**Status:** Phase 1 implemented. Phase 2 is issue #64, phase 3 is #65 and is blocked on it.
+**Status:** Phases 1 and 2 implemented (#25, #64). Phase 3 is #65.
 **Source:** GitHub issue #25
 **Layers:** `db`, `api`
 **Related:** [identity-broker.md](identity-broker.md) "RLS activation" (AC-15), migration `0050`
@@ -56,7 +56,7 @@ All eleven `FORCE`d tables, with what each needs.
 | `workspace_peer_credentials` | **scoped** | 1, 2 | `get`, `list_for_workspace`, `delete` in #23; `upsert` and `secret_for` in this phase |
 | `workspace_peer_delegations` | **scoped** | 1, 2 | `get`, `delete` in #23; `upsert_tokens`, `update_refreshed`, `material_for` in this phase |
 | `peers` | no policy | — | Not one of the eleven: migration 0050 never `FORCE`d it and no migration enables RLS or declares a policy on it, so it is unfiltered under `ione_app` and needs no context. Listed because #64 named it; `PeerRepo` queries keep their application-layer `WHERE org_id` |
-| `workspace_peer_bindings` | unscoped | 1, 2 | `WorkspacePeerBindingRepo`, `webhook_ingress` (case 2 — the peer names the org) |
+| `workspace_peer_bindings` | **scoped** | 1, 2 | `WorkspacePeerBindingRepo`: every method takes the org id; the raw reads in `federation` and `routes::workspaces` moved into it. Case 2, where the peer names the org: `webhook_ingress`, peer notifications, subscribe, delivery, and the `mcp_client` poll. `peer_dataset` and `RelayMappingRepo` already read it inside an `org_scoped_tx`; the demo seeder sets the context on its own transaction through `rls::set_org_context` (#64) |
 | `service_account_tokens` | **scoped** | 3 | `ServiceAccountTokenRepo`: `verify` resolves the org through `resolve_service_account_token_org` (migration 0060, the first `SECURITY DEFINER` resolver), then reads under it; every other method takes the caller's org id (#64). Also HP-M4 in [headless-provisioning.md](headless-provisioning.md) |
 | `auto_exec_policies` | **scoped** | 1 | `AutoExecPolicyRepo`: every method takes the caller's org id; the engine reads it from the survivor's workspace (#64) |
 | `interaction_events` | **scoped** | 1 | `InteractionEventRepo`: reads take an org id; `insert_batch` writes each org's rows under that org's context (#64) |

@@ -424,10 +424,16 @@ impl McpClientConnector {
         if let (Some(pool), Some(workspace_id), Some(peer_id)) =
             (&self.pool, self.workspace_id, self.peer_id)
         {
-            return match WorkspacePeerBindingRepo::new(pool.clone())
-                .get_by_workspace_peer(workspace_id, peer_id)
-                .await
-            {
+            // The peer names the org whose context the binding is visible under.
+            let binding = match PeerRepo::new(pool.clone()).get(peer_id).await? {
+                Some(peer) => {
+                    WorkspacePeerBindingRepo::new(pool.clone())
+                        .get_by_workspace_peer(peer.org_id, workspace_id, peer_id)
+                        .await
+                }
+                None => Ok(None),
+            };
+            return match binding {
                 Ok(Some(binding)) if binding.status == BindingStatus::Active => {
                     match binding.foreign_workspace_id {
                         Some(fw) if !fw.is_empty() => Ok(vec![fw]),

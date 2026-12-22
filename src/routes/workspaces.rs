@@ -11,7 +11,7 @@ use crate::{
     error::AppError,
     middleware::session_cookie::SessionId,
     models::WorkspaceLifecycle,
-    repos::{PeerRepo, RuleDiagnosticsRepo, WorkspaceRepo},
+    repos::{PeerRepo, RuleDiagnosticsRepo, WorkspacePeerBindingRepo, WorkspaceRepo},
     state::AppState,
 };
 
@@ -84,7 +84,7 @@ pub async fn get_workspace(
     if let Value::Object(map) = &mut body {
         map.insert(
             "panels".to_string(),
-            workspace_panels(&state.pool, id).await?,
+            workspace_panels(&state.pool, ctx.org_id, id).await?,
         );
     }
     Ok(Json(body))
@@ -175,7 +175,7 @@ pub async fn patch_workspace(
     if let Value::Object(map) = &mut body {
         map.insert(
             "panels".to_string(),
-            workspace_panels(&state.pool, id).await?,
+            workspace_panels(&state.pool, ctx.org_id, id).await?,
         );
     }
     Ok(Json(body))
@@ -185,7 +185,11 @@ pub async fn patch_workspace(
 /// queries only — no peer fan-out. `hasActivePeer` is the presence proxy for the
 /// federation-only Map/Document panels (and inclusively surfaces peer-fed
 /// charts/tables); native chart/table streams are counted directly.
-async fn workspace_panels(pool: &sqlx::PgPool, workspace_id: Uuid) -> Result<Value, AppError> {
+async fn workspace_panels(
+    pool: &sqlx::PgPool,
+    org_id: Uuid,
+    workspace_id: Uuid,
+) -> Result<Value, AppError> {
     let charts: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM streams s
          JOIN connectors c ON c.id = s.connector_id
@@ -221,17 +225,10 @@ async fn workspace_panels(pool: &sqlx::PgPool, workspace_id: Uuid) -> Result<Val
     .await
     .map_err(|e| AppError::Internal(e.into()))?;
 
-    let has_active_peer: bool = sqlx::query_scalar(
-        "SELECT EXISTS(
-            SELECT 1 FROM workspace_peer_bindings b
-            JOIN peers p ON p.id = b.peer_id
-            WHERE b.workspace_id = $1 AND b.status = 'active' AND p.status = 'active'
-         )",
-    )
-    .bind(workspace_id)
-    .fetch_one(pool)
-    .await
-    .map_err(|e| AppError::Internal(e.into()))?;
+    let has_active_peer = WorkspacePeerBindingRepo::new(pool.clone())
+        .has_active_peer(org_id, workspace_id)
+        .await
+        .map_err(AppError::Internal)?;
 
     let approvals_pending: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM approvals ap

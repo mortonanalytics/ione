@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::{
     models::{Severity, SignalSource},
     repos::WebhookEventRepo,
+    rls::org_scoped_tx,
     routes::webhooks::WebhookEnvelope,
     state::AppState,
 };
@@ -15,23 +16,24 @@ pub enum IngestOutcome {
     NoBinding,
 }
 
+/// `org_id` is the peer's own org: the caller has already read the peer, and the
+/// bindings it fans out to are only visible under that org's context.
 pub async fn ingest_webhook_event(
     state: &AppState,
+    org_id: Uuid,
     peer_id: Uuid,
     env: &WebhookEnvelope,
 ) -> anyhow::Result<IngestOutcome> {
-    ingest_with_pool(&state.pool, peer_id, env).await
+    ingest_with_pool(&state.pool, org_id, peer_id, env).await
 }
 
 async fn ingest_with_pool(
     pool: &PgPool,
+    org_id: Uuid,
     peer_id: Uuid,
     env: &WebhookEnvelope,
 ) -> anyhow::Result<IngestOutcome> {
-    let mut tx = pool
-        .begin()
-        .await
-        .context("failed to begin webhook ingest transaction")?;
+    let mut tx = org_scoped_tx(pool, org_id).await?;
 
     let workspace_ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT b.workspace_id
@@ -43,10 +45,12 @@ async fn ingest_with_pool(
            AND b.status = 'active'::binding_status
            AND w.closed_at IS NULL
            AND p.org_id = w.org_id
+           AND b.org_id = $3
          ORDER BY b.created_at ASC",
     )
     .bind(peer_id)
     .bind(&env.foreign_tenant_id)
+    .bind(org_id)
     .fetch_all(&mut *tx)
     .await
     .context("failed to resolve webhook workspace bindings")?;

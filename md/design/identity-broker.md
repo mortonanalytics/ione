@@ -389,7 +389,7 @@ the default role still returns both orgs.
     `wpc_check_same_org` trigger, not supplied) and `::secret_for`
   - `WorkspacePeerDelegationRepo::upsert_tokens`, `::update_refreshed`,
     `::material_for`, `::begin_pending`, `::consume_pending`
-- **Every other repository** — `peer_repo`, `workspace_peer_binding_repo`,
+- **Every other repository** — `peer_repo`,
   `service_account_token_repo`, `auto_exec_policy_repo`,
   `interaction_event_repo`, the MFA and identity-audit writers,
   and the rest. Their tables carry `FORCE` but their queries never set the

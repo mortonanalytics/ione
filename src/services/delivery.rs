@@ -644,7 +644,7 @@ async fn process_peer(
     match crate::connectors::build_from_row_with_pool(&connector, state.pool.clone()) {
         Ok(impl_) => {
             let active_binding =
-                active_binding_for_peer(&state.pool, workspace_id, peer_id).await?;
+                active_binding_for_peer(&state.pool, peer.org_id, workspace_id, peer_id).await?;
             let peer_workspace_id = match active_binding
                 .as_ref()
                 .and_then(|b| b.foreign_workspace_id.clone())
@@ -734,11 +734,12 @@ async fn process_peer(
 
 async fn active_binding_for_peer(
     pool: &sqlx::PgPool,
+    org_id: Uuid,
     workspace_id: Uuid,
     peer_id: Uuid,
 ) -> anyhow::Result<Option<crate::models::WorkspacePeerBinding>> {
     let binding = WorkspacePeerBindingRepo::new(pool.clone())
-        .get_by_workspace_peer(workspace_id, peer_id)
+        .get_by_workspace_peer(org_id, workspace_id, peer_id)
         .await?;
     Ok(binding.filter(|binding| binding.status == crate::models::BindingStatus::Active))
 }

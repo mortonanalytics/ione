@@ -1254,6 +1254,281 @@ async fn catalog_repo_works_under_the_restricted_role() {
     cleanup(&pool, &seed).await;
 }
 
+/// An org-A workspace and active peer for the binding tests, with the trust
+/// issuer the peer needs.
+async fn seed_workspace_and_peer(pool: &PgPool, seed: &TwoOrgs) -> (Uuid, Uuid) {
+    let workspace_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO workspaces (org_id, name, domain, lifecycle)
+         VALUES ($1, 'rls-bindings', 'test', 'continuous'::workspace_lifecycle)
+         RETURNING id",
+    )
+    .bind(seed.org_a)
+    .fetch_one(pool)
+    .await
+    .expect("insert workspace");
+    let issuer_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO trust_issuers (org_id, issuer_url, audience, jwks_uri, claim_mapping)
+         VALUES ($1, $2, 'aud', 'secret:test', '{}'::jsonb)
+         RETURNING id",
+    )
+    .bind(seed.org_a)
+    .bind(format!("https://issuer-{}.example", seed.provider))
+    .fetch_one(pool)
+    .await
+    .expect("insert trust issuer");
+    let peer_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO peers (org_id, name, mcp_url, issuer_id, sharing_policy, tool_allowlist, status)
+         VALUES ($1, 'rls-binding-peer', $3, $2, '{}'::jsonb, '[]'::jsonb,
+                 'active'::peer_status)
+         RETURNING id",
+    )
+    .bind(seed.org_a)
+    .bind(issuer_id)
+    .bind(format!("https://peer-{}.example/mcp", seed.provider))
+    .fetch_one(pool)
+    .await
+    .expect("insert peer");
+    (workspace_id, peer_id)
+}
+
+async fn cleanup_workspace_and_peer(pool: &PgPool, seed: &TwoOrgs) {
+    for statement in [
+        "DELETE FROM workspaces WHERE org_id = $1",
+        "DELETE FROM peers WHERE org_id = $1",
+        "DELETE FROM trust_issuers WHERE org_id = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(seed.org_a)
+            .execute(pool)
+            .await
+            .expect("cleanup workspace and peer");
+    }
+}
+
+/// Every `WorkspacePeerBindingRepo` method must work under the restricted role,
+/// and another org's context must never read, change, or delete org A's binding.
+/// Unscoped, every insert is rejected by the policy's implicit insert check and
+/// every read returns nothing, so a bound workspace would look unfederated.
+#[tokio::test]
+#[ignore]
+async fn workspace_peer_binding_repo_works_under_the_restricted_role() {
+    use ione::models::BindingStatus;
+    use ione::repos::WorkspacePeerBindingRepo;
+    use ione::services::workspace_peer_binding::WhoamiResponse;
+
+    let pool = default_pool().await;
+    let seed = seed_two_orgs(&pool).await;
+    let (org_a, org_b) = (seed.org_a, seed.org_b);
+    let (ws, peer) = seed_workspace_and_peer(&pool, &seed).await;
+    let repo = WorkspacePeerBindingRepo::new(restricted_pool().await);
+    let whoami = |tenant: &str| WhoamiResponse {
+        peer_id: None,
+        foreign_tenant_id: tenant.into(),
+        foreign_tenant_name: None,
+        foreign_workspace_id: Some("fw-1".into()),
+        foreign_user_id: None,
+        foreign_user_email: None,
+        foreign_roles: vec![],
+    };
+
+    let manual = repo
+        .create_manual(ws, peer, org_a, "tenant-1", None, serde_json::json!({}))
+        .await
+        .expect("manual create must succeed under the restricted role");
+    // The duplicate check has to see the existing row to report it.
+    let duplicate = repo
+        .create_manual(ws, peer, org_a, "tenant-1", None, serde_json::json!({}))
+        .await
+        .expect_err("second create is a duplicate");
+    assert!(duplicate.to_string().contains("duplicate"), "{duplicate}");
+    assert!(!repo
+        .delete_by_id_org_scoped(manual.id, org_b)
+        .await
+        .expect("foreign delete"));
+    assert!(repo
+        .delete_by_id_org_scoped(manual.id, org_a)
+        .await
+        .expect("delete"));
+
+    let pending = repo
+        .upsert_from_subscribe(org_a, ws, peer, None)
+        .await
+        .expect("subscribe insert");
+    assert_eq!(pending.status, BindingStatus::Pending);
+    // The conflict path has to see the existing row to update it.
+    let bound = repo
+        .upsert_from_subscribe(org_a, ws, peer, Some(&whoami("tenant-1")))
+        .await
+        .expect("subscribe upsert");
+    assert_eq!(
+        (bound.id, bound.status),
+        (pending.id, BindingStatus::Active)
+    );
+    let id = bound.id;
+
+    for (org, visible) in [(org_a, true), (org_b, false)] {
+        let expected = usize::from(visible);
+        assert_eq!(
+            repo.get_by_workspace_peer(org, ws, peer)
+                .await
+                .expect("get by workspace and peer")
+                .is_some(),
+            visible
+        );
+        assert_eq!(
+            repo.get_by_id_org_scoped(id, org)
+                .await
+                .expect("get by id")
+                .is_some(),
+            visible
+        );
+        assert_eq!(
+            repo.list_by_workspace(ws, org)
+                .await
+                .expect("list by workspace")
+                .len(),
+            expected
+        );
+        assert_eq!(
+            repo.list_by_peer(peer, org)
+                .await
+                .expect("list by peer")
+                .len(),
+            expected
+        );
+        assert_eq!(
+            repo.list_active_peers_for_workspace(ws, org)
+                .await
+                .expect("active peers")
+                .len(),
+            expected
+        );
+        assert_eq!(
+            repo.peer_for_binding(id, org).await.expect("binding peer"),
+            visible.then_some(peer)
+        );
+        assert_eq!(
+            repo.is_active(org, ws, peer).await.expect("is active"),
+            visible
+        );
+        assert_eq!(
+            repo.has_active_peer(org, ws)
+                .await
+                .expect("has active peer"),
+            visible
+        );
+        assert_eq!(
+            repo.canonical_foreign_tenant(org, peer)
+                .await
+                .expect("foreign tenant"),
+            visible.then(|| "tenant-1".to_owned())
+        );
+    }
+
+    // Org B's context changes nothing; org A's does.
+    assert!(repo
+        .patch(id, org_b, Some("stolen"), None, None)
+        .await
+        .expect("foreign patch")
+        .is_none());
+    assert!(repo
+        .apply_whoami_refresh(id, org_b, &whoami("stolen"))
+        .await
+        .expect("foreign refresh")
+        .is_none());
+    assert_eq!(
+        repo.set_inactive_for_peer(org_b, peer)
+            .await
+            .expect("foreign inactivate"),
+        0
+    );
+    let patched = repo
+        .patch(id, org_a, Some("tenant-2"), None, None)
+        .await
+        .expect("patch")
+        .expect("patched row");
+    assert_eq!(patched.foreign_tenant_id, "tenant-2");
+    let (_, drift) = repo
+        .apply_whoami_refresh(id, org_a, &whoami("tenant-2"))
+        .await
+        .expect("refresh")
+        .expect("refreshed row");
+    assert!(!drift);
+    let (conflicted, drift) = repo
+        .apply_whoami_refresh(id, org_a, &whoami("tenant-3"))
+        .await
+        .expect("drifted refresh")
+        .expect("conflicted row");
+    assert!(drift);
+    assert_eq!(conflicted.status, BindingStatus::Conflict);
+    assert_eq!(
+        repo.set_inactive_for_peer(org_a, peer)
+            .await
+            .expect("inactivate"),
+        1
+    );
+
+    cleanup_workspace_and_peer(&pool, &seed).await;
+    cleanup(&pool, &seed).await;
+}
+
+/// A signed webhook arrives with no session, only a peer; the peer's own org is
+/// the context its bindings are read under. Unscoped, the binding read returns
+/// nothing and every event is rejected as `NoBinding`.
+#[tokio::test]
+#[ignore]
+async fn webhook_ingest_resolves_bindings_under_the_restricted_role() {
+    use ione::routes::webhooks::WebhookEnvelope;
+    use ione::services::webhook_ingress::{ingest_webhook_event, IngestOutcome};
+
+    let pool = default_pool().await;
+    let seed = seed_two_orgs(&pool).await;
+    let (ws, peer_id) = seed_workspace_and_peer(&pool, &seed).await;
+    sqlx::query(
+        "INSERT INTO workspace_peer_bindings (workspace_id, peer_id, foreign_tenant_id, status)
+         VALUES ($1, $2, 'tenant-1', 'active'::binding_status)",
+    )
+    .bind(ws)
+    .bind(peer_id)
+    .execute(&pool)
+    .await
+    .expect("insert binding");
+
+    let state = ione::state::AppState::new(
+        ione::config::Config::from_env(),
+        restricted_pool().await,
+        Uuid::nil(),
+        ws,
+    );
+    let env = WebhookEnvelope {
+        id: format!("evt-{}", seed.provider),
+        r#type: "test.event".into(),
+        occurred_at: chrono::Utc::now(),
+        peer_id,
+        foreign_tenant_id: "tenant-1".into(),
+        severity: None,
+        data: serde_json::json!({}),
+        approval_required: false,
+    };
+
+    assert!(matches!(
+        ingest_webhook_event(&state, seed.org_b, peer_id, &env)
+            .await
+            .expect("ingest under the wrong org"),
+        IngestOutcome::NoBinding
+    ));
+    match ingest_webhook_event(&state, seed.org_a, peer_id, &env)
+        .await
+        .expect("ingest")
+    {
+        IngestOutcome::Created(signals) => assert_eq!(signals.len(), 1),
+        _ => panic!("the bound workspace must receive the webhook signal"),
+    }
+
+    cleanup_workspace_and_peer(&pool, &seed).await;
+    cleanup(&pool, &seed).await;
+}
+
 async fn cleanup(pool: &PgPool, seed: &TwoOrgs) {
     sqlx::query("DELETE FROM broker_credentials WHERE org_id = ANY($1)")
         .bind(vec![seed.org_a, seed.org_b])

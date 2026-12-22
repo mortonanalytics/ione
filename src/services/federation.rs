@@ -421,17 +421,9 @@ pub async fn execute_pending_tool_call(
             peer.status
         );
     }
-    let binding_is_active: bool = sqlx::query_scalar(
-        "SELECT EXISTS(
-            SELECT 1 FROM workspace_peer_bindings
-            WHERE workspace_id = $1 AND peer_id = $2 AND status = 'active'::binding_status
-        )",
-    )
-    .bind(pending.workspace_id)
-    .bind(pending.peer_id)
-    .fetch_one(&state.pool)
-    .await
-    .context("failed to check workspace peer binding status")?;
+    let binding_is_active = WorkspacePeerBindingRepo::new(state.pool.clone())
+        .is_active(peer.org_id, pending.workspace_id, pending.peer_id)
+        .await?;
     if !binding_is_active {
         anyhow::bail!("workspace peer binding is not active; execution blocked");
     }
@@ -1610,24 +1602,9 @@ async fn ensure_peer_bound_to_workspace(
     peer_id: Uuid,
     org_id: Uuid,
 ) -> anyhow::Result<()> {
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(
-            SELECT 1
-            FROM workspace_peer_bindings b
-            JOIN workspaces w ON w.id = b.workspace_id
-            JOIN peers p ON p.id = b.peer_id
-            WHERE b.workspace_id = $1
-              AND b.peer_id = $2
-              AND b.status = 'active'
-              AND w.org_id = $3
-              AND p.org_id = $3
-        )",
-    )
-    .bind(workspace_id)
-    .bind(peer_id)
-    .bind(org_id)
-    .fetch_one(&state.pool)
-    .await?;
+    let exists = WorkspacePeerBindingRepo::new(state.pool.clone())
+        .is_active(org_id, workspace_id, peer_id)
+        .await?;
     anyhow::ensure!(exists, "peer is not bound to workspace");
     Ok(())
 }
@@ -1638,7 +1615,15 @@ async fn dispatch_domain_notification(
     notification: Value,
 ) -> anyhow::Result<()> {
     let params = notification.get("params").cloned().unwrap_or(Value::Null);
-    let foreign_tenant_id = canonical_foreign_tenant_for_peer(state, peer_id).await?;
+    let org_id = PeerRepo::new(state.pool.clone())
+        .get(peer_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("notifying peer not found"))?
+        .org_id;
+    let foreign_tenant_id = WorkspacePeerBindingRepo::new(state.pool.clone())
+        .canonical_foreign_tenant(org_id, peer_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("no active binding for peer notification"))?;
     let env = WebhookEnvelope {
         id: params
             .get("id")
@@ -1674,7 +1659,8 @@ async fn dispatch_domain_notification(
             .unwrap_or(false),
     };
     let outcome =
-        crate::services::webhook_ingress::ingest_webhook_event(state, peer_id, &env).await?;
+        crate::services::webhook_ingress::ingest_webhook_event(state, org_id, peer_id, &env)
+            .await?;
     AuditEventRepo::new(state.pool.clone())
         .insert(
             None,
@@ -1687,23 +1673,6 @@ async fn dispatch_domain_notification(
         )
         .await?;
     Ok(())
-}
-
-async fn canonical_foreign_tenant_for_peer(
-    state: &AppState,
-    peer_id: Uuid,
-) -> anyhow::Result<String> {
-    sqlx::query_scalar(
-        "SELECT foreign_tenant_id
-         FROM workspace_peer_bindings
-         WHERE peer_id = $1 AND status = 'active' AND foreign_tenant_id <> ''
-         ORDER BY whoami_refreshed_at DESC NULLS LAST, created_at DESC
-         LIMIT 1",
-    )
-    .bind(peer_id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| anyhow::anyhow!("no active binding for peer notification"))
 }
 
 fn notification_outcome(outcome: &crate::services::webhook_ingress::IngestOutcome) -> &'static str {
