@@ -146,7 +146,7 @@ pub async fn receive_webhook(
     validate_timestamps(sig.timestamp, env.occurred_at)?;
     validate_envelope(peer_id, &env)?;
 
-    match ingest_webhook_event(&state, peer_id, &env)
+    match ingest_webhook_event(&state, peer.org_id, peer_id, &env)
         .await
         .map_err(AppError::Internal)?
     {

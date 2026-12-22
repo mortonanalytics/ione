@@ -30,10 +30,20 @@ pub async fn org_scoped_tx(
         .begin()
         .await
         .context("failed to begin org-scoped transaction")?;
+    set_org_context(&mut tx, org_id).await?;
+    Ok(tx)
+}
+
+/// Pin `app.current_org_id` on a transaction that is already open, for a caller
+/// that only learns its org partway through one.
+pub async fn set_org_context(
+    tx: &mut Transaction<'_, Postgres>,
+    org_id: Uuid,
+) -> anyhow::Result<()> {
     sqlx::query("SELECT set_config('app.current_org_id', $1, true)")
         .bind(org_id.to_string())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .context("failed to set app.current_org_id")?;
-    Ok(tx)
+    Ok(())
 }

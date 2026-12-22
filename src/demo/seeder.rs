@@ -281,6 +281,7 @@ async fn seed_demo_peer(
     .await
     .context("failed to insert demo peer")?;
 
+    crate::rls::set_org_context(tx, org_id).await?;
     sqlx::query(
         "INSERT INTO workspace_peer_bindings
              (workspace_id, peer_id, foreign_tenant_id, foreign_tenant_name, status)

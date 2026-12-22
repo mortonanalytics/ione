@@ -260,7 +260,7 @@ pub(crate) async fn delete_peer(
         .await
         .map_err(AppError::Internal)?;
     WorkspacePeerBindingRepo::new(state.pool.clone())
-        .set_inactive_for_peer(peer_id)
+        .set_inactive_for_peer(ctx.org_id, peer_id)
         .await
         .map_err(AppError::Internal)?;
     Ok(Json(json!({ "ok": true })))

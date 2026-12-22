@@ -150,7 +150,7 @@ pub async fn bind_on_subscribe(
         .ok()
         .and_then(Result::ok);
     WorkspacePeerBindingRepo::new(state.pool.clone())
-        .upsert_from_subscribe(workspace_id, peer.id, whoami.as_ref())
+        .upsert_from_subscribe(peer.org_id, workspace_id, peer.id, whoami.as_ref())
         .await
 }
 
