@@ -34,11 +34,11 @@ jobs:
 
             const ready = (await github.paginate(
               github.rest.issues.listForRepo,
-              { ...context.repo, state: 'open', labels: 'backlog-ready', per_page: 100 }
-            )).filter(item => !item.pull_request);
+              { ...context.repo, state: 'open', per_page: 100 }
+            )).filter(i => !i.pull_request && i.title !== title && !i.labels.some(l => ['deferred', 'needs-human-auth', 'blocked-on-infra'].includes(l.name)));
 
             if (ready.length === 0) {
-              core.info('no backlog-ready work; an idle loop is correct');
+              core.info('no unheld issue; an idle loop is correct');
               return;
             }
 
@@ -54,7 +54,7 @@ jobs:
 
             const oldest = ready[ready.length - 1];
             const body = [
-              `${ready.length} issue(s) carry \`backlog-ready\` and no pull request has merged since ${weekAgo.toISOString().slice(0, 10)}.`,
+              `${ready.length} open issue(s) have no hold label and no pull request has merged since ${weekAgo.toISOString().slice(0, 10)}.`,
               '',
               `Oldest ready: #${oldest.number} — ${oldest.title}`,
               '',

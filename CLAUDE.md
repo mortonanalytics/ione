@@ -57,10 +57,11 @@ GitHub App isn't installed on the `mortonanalytics` account. Don't propose re-li
 |---|---|---|
 | `ione-scout` | Mon, Thu | `research-candidate` issues — OLAP, OLTP, data connections, federated data, edge, app support |
 | `ione-triage` | Mon, Wed, Fri | reproduces inbound `bug` reports into `bug-candidate` issues |
-| `ione-backlog` | Mon, Wed, Fri | one `backlog-ready` issue → `automation-pr` → green local gate → squash merge |
+| `ione-backlog` | Mon, Wed, Fri | one open issue without a hold label → `automation-pr` → green local gate → squash merge |
 
 The loop is autonomous end to end. `auto-backlog-ready.yml` promotes
-`bug-candidate` and `research-candidate` to `backlog-ready`, and the builder
+`bug-candidate` and `research-candidate` to `backlog-ready`, which puts them first in
+the queue; every other open issue without a hold label follows, oldest first. The builder
 merges its own PR once the local gate is green. Nothing waits on a human.
 
 There is no GitHub Actions CI on pushes or PRs. A green `./scripts/ci-mirror.sh`

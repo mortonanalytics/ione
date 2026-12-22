@@ -1,8 +1,8 @@
 name: Auto backlog-ready
 
 # Closes the scout/triage -> builder loop. An evidence-backed `bug-candidate`
-# or `research-candidate` is promoted to `backlog-ready` (the builder's pickup
-# gate) without manual approval, and the builder merges its own PR once CI is
+# or `research-candidate` is promoted to `backlog-ready` (first in the
+# builder's queue) without manual approval, and the builder merges its own PR once CI is
 # green — so nothing here waits on a human. `needs-human-auth` is Ryan's manual
 # hold: applying it to an issue keeps that one issue out of the loop. No agent
 # applies it to its own work.
