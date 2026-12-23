@@ -3,7 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 // E2E tests assume an IONe server is already running at BASE_URL in local auth
 // mode (default user, no login). Bring one up with:
 //   docker compose up -d postgres
-//   DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
+//   DATABASE_URL=postgres://ione_app:ione_app@localhost:5433/ione \
+//     IONE_MIGRATION_DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
 //     IONE_TOKEN_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
 //     IONE_BIND=127.0.0.1:3007 cargo run
 // Tests stub the /map-layers API at the network layer, so no peer or DB seeding

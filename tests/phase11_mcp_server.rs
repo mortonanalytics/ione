@@ -17,6 +17,10 @@
 ///     cargo test --test phase11_mcp_server -- --ignored --test-threads=1
 ///
 /// All tests are #[ignore]-gated and must be run with --test-threads=1.
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use chrono::Utc;
@@ -51,7 +55,7 @@ async fn spawn_app_with_auth_mode(auth_mode: &str) -> (String, PgPool) {
         .expect("failed to bind random port");
     let addr: SocketAddr = listener.local_addr().expect("failed to get local addr");
 
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
@@ -62,7 +66,7 @@ async fn spawn_app_with_auth_mode(auth_mode: &str) -> (String, PgPool) {
 
 async fn spawn_state() -> (PgPool, AppState) {
     let pool = setup_pool("local").await;
-    let (_router, state) = ione::app_with_state(pool.clone()).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     (pool, state)
 }
 

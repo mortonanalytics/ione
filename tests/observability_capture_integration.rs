@@ -3,7 +3,11 @@
 //! Run: DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
 //!   cargo test --test observability_capture_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
 use chrono::Utc;
+use runtime_pool::runtime_pool;
 use serde_json::json;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use uuid::Uuid;
@@ -33,7 +37,7 @@ async fn setup_pool() -> PgPool {
     .execute(&pool)
     .await
     .expect("truncate");
-    let _ = ione::app(pool.clone()).await;
+    let _ = ione::app(runtime_pool(&pool).await).await;
     pool
 }
 
@@ -129,7 +133,7 @@ async fn capture_writer_persists_outcomes_sequences_and_service_account_principa
     let (org_id, user_id, workspace_id) = default_ids(&pool).await;
     let peer_id = insert_peer(&pool, org_id).await;
     let (sink, rx) = ione::services::interaction_sink::InteractionSink::new();
-    let writer = ione::services::interaction_sink::spawn_writer(pool.clone(), rx);
+    let writer = ione::services::interaction_sink::spawn_writer(runtime_pool(&pool).await, rx);
 
     sink.emit(event(
         org_id,

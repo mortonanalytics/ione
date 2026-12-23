@@ -13,6 +13,10 @@
 //! 4. **Zero peer-payload persistence.** A full map + chart + table + document
 //!    render fan-out leaves no peer payload anywhere in Postgres.
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -244,7 +248,7 @@ async fn spawn_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });

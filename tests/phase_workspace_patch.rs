@@ -10,6 +10,10 @@
 ///
 /// Run:
 ///   DATABASE_URL=... cargo test --test phase_workspace_patch -- --ignored --test-threads=1
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -55,7 +59,7 @@ async fn spawn_app() -> (String, PgPool, AppState) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let (app, state) = ione::app_with_state(pool.clone()).await;
+    let (app, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });

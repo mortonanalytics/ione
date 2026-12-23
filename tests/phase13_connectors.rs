@@ -9,7 +9,11 @@
 ///     cargo test --test phase13_connectors -- --ignored --test-threads=1
 ///
 /// All tests are #[ignore]-gated and must be run with --test-threads=1.
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
 use ione::connectors::ConnectorImpl;
+use runtime_pool::runtime_pool;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 
@@ -41,7 +45,7 @@ async fn spawn_app() -> (String, PgPool) {
         .await
         .expect("failed to bind");
     let addr: SocketAddr = listener.local_addr().expect("get addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     // create_connector is gated by workspace:write (HP-H1). The bootstrap
     // 'member' role on Operations (created inside app()) has no permissions;

@@ -31,6 +31,10 @@
 //!     IONE_SKIP_LIVE=1 \
 //!     cargo test --test credential_presentation_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -93,7 +97,7 @@ async fn spawn_state() -> (PgPool, AppState) {
     .await
     .expect("truncate failed");
 
-    let (_router, state) = ione::app_with_state(pool.clone()).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     (pool, state)
 }
 
@@ -741,7 +745,7 @@ async fn connector_prefers_delegated_token_over_config_bearer_literal() {
             "workspace_id": f.workspace_id.to_string(),
             "peer_id": f.peer_id.to_string(),
         }),
-        Some(f.pool.clone()),
+        Some(runtime_pool(&f.pool).await),
     )
     .expect("build mcp_client connector");
 
@@ -1155,7 +1159,7 @@ async fn connector_does_not_retry_a_401_delegated_token_with_the_peer_global_tok
             "workspace_id": f.workspace_id.to_string(),
             "peer_id": f.peer_id.to_string(),
         }),
-        Some(f.pool.clone()),
+        Some(runtime_pool(&f.pool).await),
     )
     .expect("build mcp_client connector");
     f.peer.reject_with_401();
@@ -1203,7 +1207,7 @@ async fn connector_does_not_retry_a_401_workspace_credential_with_the_peer_globa
             "workspace_id": f.workspace_id.to_string(),
             "peer_id": f.peer_id.to_string(),
         }),
-        Some(f.pool.clone()),
+        Some(runtime_pool(&f.pool).await),
     )
     .expect("build mcp_client connector");
     f.peer.reject_with_401();
@@ -1232,7 +1236,7 @@ async fn connector_does_not_retry_a_401_workspace_credential_with_the_peer_globa
 #[ignore]
 async fn catalog_reindex_keeps_sample_queries_when_the_slice_cache_is_cold() {
     let f = fixture().await;
-    let peer = ione::repos::PeerRepo::new(f.pool.clone())
+    let peer = ione::repos::PeerRepo::new(runtime_pool(&f.pool).await)
         .get(f.peer_id)
         .await
         .expect("load peer")

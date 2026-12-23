@@ -1,7 +1,7 @@
 # Design — Finishing the RLS org-context sweep
 
 **Date:** 2026-08-29
-**Status:** Phases 1 and 2 implemented (#25, #64). Phase 3 is #65.
+**Status:** All three phases implemented (#25, #64, #65).
 **Source:** GitHub issue #25
 **Layers:** `db`, `api`
 **Related:** [identity-broker.md](identity-broker.md) "RLS activation" (AC-15), migration `0050`
@@ -93,14 +93,17 @@ by token hash, where the org is the *result* of the lookup.
 
 ## Phase 3 — #65
 
-Cut `DATABASE_URL`, `docker-compose.yml`, CI and the dev loop over to `ione_app`
-and run the full suite under it. This can only happen after phase 2: under a
+Cut `DATABASE_URL` and the dev loop over to `ione_app` and run the full suite
+under it. This could only happen after phase 2: under a
 non-bypassing role an unscoped query does not leak, it returns nothing, so an
 unmigrated write would silently affect zero rows. Fail-closed is the right
 direction and still the wrong behaviour.
 
-Only after phase 3 can AC-15 in `identity-broker.md` be marked satisfied without
-qualification.
+The first run of the application as `ione_app` across every suite found no call
+site phase 2 had missed. What did need work was startup: `ione_app` owns nothing
+and cannot migrate, so the server now migrates over a separate
+`IONE_MIGRATION_DATABASE_URL`. `docker-compose.yml` is unchanged, because the
+only role it names is the owner. AC-15 in `identity-broker.md` is satisfied.
 
 ## Acceptance for phase 1
 

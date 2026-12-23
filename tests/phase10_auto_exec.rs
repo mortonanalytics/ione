@@ -56,6 +56,10 @@
 /// ──────────────────────────────────────────────────────────────────────────
 /// All tests are #[ignore]-gated and must be run with --test-threads=1.
 /// ──────────────────────────────────────────────────────────────────────────
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use serde_json::json;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tokio::net::TcpListener;
@@ -108,7 +112,7 @@ async fn spawn_app() -> (String, PgPool) {
         .expect("failed to bind random port");
     let addr = listener.local_addr().expect("failed to get local addr");
 
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -229,7 +233,7 @@ async fn make_state(pool: PgPool) -> ione::state::AppState {
         .connect(&db_url)
         .await
         .expect("failed to connect for state pool");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
     let _ = pool; // passed for symmetry with Phase 9 helpers
     state
 }

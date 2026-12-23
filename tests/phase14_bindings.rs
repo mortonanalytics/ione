@@ -1,3 +1,7 @@
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
@@ -42,7 +46,7 @@ async fn spawn_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -70,7 +74,7 @@ async fn grant_default_user_admin(pool: &PgPool) {
         .fetch_one(pool)
         .await
         .expect("default user");
-    ione::repos::OrgMembershipRepo::new(pool.clone())
+    ione::repos::OrgMembershipRepo::new(runtime_pool(pool).await)
         .grant(
             user_id,
             default_org_id(pool).await,
@@ -97,7 +101,7 @@ async fn spawn_second_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -1250,7 +1254,7 @@ async fn delivery_peer_routing_uses_binding_when_active_and_audits_tenant() {
     let signal_id = insert_signal(&pool, workspace_id, "Bound peer signal", "routine").await;
     let survivor_id = insert_survivor(&pool, signal_id).await;
     let routing_id = insert_peer_routing(&pool, survivor_id, peer_id).await;
-    let (_router, state) = ione::app_with_state(pool.clone()).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&pool).await).await;
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -1311,7 +1315,7 @@ async fn peer_delivery_audit_has_null_foreign_tenant_for_pending_or_inactive_bin
         let signal_id = insert_signal(&pool, workspace_id, "Null peer signal", "routine").await;
         let survivor_id = insert_survivor(&pool, signal_id).await;
         let routing_id = insert_peer_routing(&pool, survivor_id, peer_id).await;
-        let (_router, state) = ione::app_with_state(pool.clone()).await;
+        let (_router, state) = ione::app_with_state(runtime_pool(&pool).await).await;
 
         ione::services::delivery::process_routing_decision(&state, routing_id)
             .await

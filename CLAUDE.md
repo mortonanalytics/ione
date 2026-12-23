@@ -22,8 +22,7 @@ issue-level interface contracts in both repos before either side changes.
 ```bash
 cp .env.example .env          # sets IONE_SEED_DEMO=1 (demo workspace)
 docker compose up -d postgres minio
-cargo sqlx database create
-cargo sqlx migrate run
+cargo sqlx migrate run --database-url postgres://ione:ione@localhost:5433/ione
 cargo run --release           # http://localhost:3000
 ```
 Two-node federation demo: `./scripts/demo.sh` (nodes on :3000 and :3001).
@@ -33,7 +32,8 @@ Two-node federation demo: `./scripts/demo.sh` (nodes on :3000 and :3001).
 # Cheap unit path:
 cargo test --test phase01_chat
 
-# Integration: live Postgres, serial, #[ignore]-gated:
+# Integration: live Postgres, serial, #[ignore]-gated. DATABASE_URL is the owner, for
+# fixtures; application code gets tests/support/runtime_pool.rs, which is ione_app:
 DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
   IONE_SKIP_LIVE=1 \
   cargo test -- --ignored --test-threads=1

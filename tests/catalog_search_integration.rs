@@ -4,6 +4,10 @@
 //!
 //! Run: IONE_SKIP_LIVE=1 cargo test --test catalog_search_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use chrono::Utc;
@@ -52,7 +56,7 @@ async fn spawn_app() -> (String, PgPool, AppState) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let (app, state) = ione::app_with_state(pool.clone()).await;
+    let (app, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let state_ret = state.clone();
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
@@ -95,7 +99,7 @@ async fn seed_peer(pool: &PgPool, name: &str, prefix: &str) -> ione::models::Pee
     .await
     .expect("peer");
 
-    PeerRepo::new(pool.clone())
+    PeerRepo::new(runtime_pool(pool).await)
         .get(peer_id)
         .await
         .expect("get peer")
@@ -554,7 +558,7 @@ async fn phase2_prefilter_applies_peer_allowlist() {
     .execute(&pool)
     .await
     .expect("set allowlist");
-    let peer = PeerRepo::new(pool.clone())
+    let peer = PeerRepo::new(runtime_pool(&pool).await)
         .get(peer.id)
         .await
         .expect("load peer")

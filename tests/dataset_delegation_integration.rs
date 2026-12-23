@@ -1,5 +1,9 @@
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{Duration, Utc};
+use runtime_pool::runtime_pool;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -61,7 +65,7 @@ async fn immutable_delegation_checks_every_identity_permission_expiry_and_downlo
         .execute(&pool)
         .await
         .unwrap();
-    let (_, mut state) = ione::app_with_state(pool.clone()).await;
+    let (_, mut state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let ws: Uuid = sqlx::query_scalar("SELECT id FROM workspaces WHERE name='Operations'")
         .fetch_one(&pool)
         .await

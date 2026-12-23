@@ -8,6 +8,10 @@
 /// Run (serial, ignored):
 ///   DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
 ///     cargo test --test relay_integration -- --ignored --test-threads=1
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -47,7 +51,7 @@ async fn spawn_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -272,7 +276,7 @@ async fn a_narrowed_mapping_applies_only_to_its_principal() {
     .await
     .expect("insert user");
 
-    let repo = RelayMappingRepo::new(pool.clone());
+    let repo = RelayMappingRepo::new(runtime_pool(&pool).await);
     repo.create(
         org,
         ws,
@@ -327,7 +331,7 @@ async fn disabling_a_mapping_hides_it_without_erasing_it() {
     let org = org_id(&pool).await;
     let user = default_user_id(&pool).await;
 
-    let repo = RelayMappingRepo::new(pool.clone());
+    let repo = RelayMappingRepo::new(runtime_pool(&pool).await);
     let mapping = repo
         .create(
             org,
@@ -416,7 +420,7 @@ async fn an_alias_is_unique_within_a_workspace() {
     let ws = ops_workspace_id(&pool).await;
     let org = org_id(&pool).await;
     let user = default_user_id(&pool).await;
-    let repo = RelayMappingRepo::new(pool.clone());
+    let repo = RelayMappingRepo::new(runtime_pool(&pool).await);
 
     let make = |alias: &str| ione::models::NewRelayMapping {
         relay_connection_id: Uuid::new_v4(),
@@ -445,7 +449,7 @@ async fn a_run_link_records_counts_and_no_values() {
     let ws = ops_workspace_id(&pool).await;
     let org = org_id(&pool).await;
     let user = default_user_id(&pool).await;
-    let repo = RelayMappingRepo::new(pool.clone());
+    let repo = RelayMappingRepo::new(runtime_pool(&pool).await);
 
     let run_id = Uuid::new_v4();
     repo.record_run(
@@ -655,7 +659,7 @@ async fn configured_relay_lifecycle_preserves_request_identity_and_run_access() 
     let user = default_user_id(&pool).await;
     set_member_permissions(&pool, ws, json!(["data:query", "workspace:write"])).await;
     let mock = MockServer::start().await;
-    let (_, mut state) = ione::app_with_state(pool.clone()).await;
+    let (_, mut state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let mut config = (*state.config).clone();
     config.relay = Some(Arc::new(ione::config::RelayConfig {
         base_url: mock.uri(),
@@ -775,7 +779,7 @@ async fn configured_relay_lifecycle_preserves_request_identity_and_run_access() 
     }
     sqlx::query("INSERT INTO relay_run_links (org_id,workspace_id,user_id,relay_run_id,outcome,mapping_ids,truncated,usage) SELECT $1,$2,$3,gen_random_uuid(),'started','{}',false,'{}' FROM generate_series(1,501)")
         .bind(org).bind(ws).bind(user).execute(&pool).await.unwrap();
-    let repo = ione::repos::RelayMappingRepo::new(pool.clone());
+    let repo = ione::repos::RelayMappingRepo::new(runtime_pool(&pool).await);
     assert!(repo.has_run(org, ws, user, run).await.unwrap());
     assert!(!repo.has_run(org, ws, Uuid::new_v4(), run).await.unwrap());
     assert!(!repo.has_run(org, Uuid::new_v4(), user, run).await.unwrap());
@@ -873,7 +877,7 @@ async fn run_interpretation_and_refusal_detail_pass_through_unchanged() {
     let ws = ops_workspace_id(&pool).await;
     set_member_permissions(&pool, ws, json!(["data:query", "workspace:write"])).await;
     let mock = MockServer::start().await;
-    let (_, mut state) = ione::app_with_state(pool.clone()).await;
+    let (_, mut state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let mut config = (*state.config).clone();
     config.relay = Some(Arc::new(ione::config::RelayConfig {
         base_url: mock.uri(),
@@ -986,7 +990,7 @@ async fn source_onboarding_scopes_grants_and_scrubs_failures() {
     };
     let (_, pool) = spawn_app().await;
     let ws = ops_workspace_id(&pool).await;
-    let admin = ione::repos::RoleRepo::new(pool.clone())
+    let admin = ione::repos::RoleRepo::new(runtime_pool(&pool).await)
         .upsert(ws, "source-admin", 80)
         .await
         .unwrap();
@@ -1000,7 +1004,7 @@ async fn source_onboarding_scopes_grants_and_scrubs_failures() {
         .as_array()
         .unwrap()
         .contains(&json!("data:datasets:write")));
-    let analyst = ione::repos::RoleRepo::new(pool.clone())
+    let analyst = ione::repos::RoleRepo::new(runtime_pool(&pool).await)
         .upsert(ws, "source-analyst", 20)
         .await
         .unwrap();
@@ -1011,7 +1015,7 @@ async fn source_onboarding_scopes_grants_and_scrubs_failures() {
     let org = org_id(&pool).await;
     let user = default_user_id(&pool).await;
     let mock = MockServer::start().await;
-    let (_, mut state) = ione::app_with_state(pool.clone()).await;
+    let (_, mut state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let mut config = (*state.config).clone();
     config.relay = Some(Arc::new(ione::config::RelayConfig {
         base_url: mock.uri(),
@@ -1125,7 +1129,7 @@ async fn source_onboarding_scopes_grants_and_scrubs_failures() {
     let output = response.text().await.unwrap();
     assert!(!output.contains("secret-canary"));
     assert!(!output.contains("warehouse"));
-    let mappings = ione::repos::RelayMappingRepo::new(pool.clone())
+    let mappings = ione::repos::RelayMappingRepo::new(runtime_pool(&pool).await)
         .effective_for_user(org, ws, user)
         .await
         .unwrap();
@@ -1220,11 +1224,13 @@ async fn source_onboarding_scopes_grants_and_scrubs_failures() {
     let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM relay_source_registrations WHERE org_id=$1 AND workspace_id=$2 AND actor_id=$3 AND alias='failed'")
         .bind(org).bind(ws).bind(user).fetch_one(&pool).await.unwrap();
     assert_eq!(remaining, 0);
-    assert!(ione::repos::RelayMappingRepo::new(pool)
-        .by_alias(org, ws, "failed")
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        ione::repos::RelayMappingRepo::new(runtime_pool(&pool).await)
+            .by_alias(org, ws, "failed")
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -1241,7 +1247,7 @@ async fn managed_datasets_preserve_publication_scope_download_and_current_mappin
     let org = org_id(&pool).await;
     let user = default_user_id(&pool).await;
     let mock = MockServer::start().await;
-    let (_, mut state) = ione::app_with_state(pool.clone()).await;
+    let (_, mut state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let mut config = (*state.config).clone();
     let deployment = Uuid::new_v4();
     config.relay = Some(Arc::new(ione::config::RelayConfig {
@@ -1618,7 +1624,7 @@ async fn private_recipes_resolve_current_mappings_and_replay_without_model() {
     let org = org_id(&pool).await;
     let user = default_user_id(&pool).await;
     let mock = MockServer::start().await;
-    let (_, mut state) = ione::app_with_state(pool.clone()).await;
+    let (_, mut state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let mut config = (*state.config).clone();
     let deployment = Uuid::new_v4();
     config.relay = Some(Arc::new(ione::config::RelayConfig {
@@ -1653,7 +1659,7 @@ async fn private_recipes_resolve_current_mappings_and_replay_without_model() {
     let run = Uuid::new_v4();
     let recipe = Uuid::new_v4();
     let recipe_version = Uuid::new_v4();
-    let repo = ione::repos::RelayMappingRepo::new(pool.clone());
+    let repo = ione::repos::RelayMappingRepo::new(runtime_pool(&pool).await);
     let mapping = repo
         .create(
             org,
@@ -1934,7 +1940,7 @@ async fn file_sources_build_typed_configs_retry_and_recheck_permissions() {
     let user = default_user_id(&pool).await;
     let org = org_id(&pool).await;
     let mock = MockServer::start().await;
-    let (_, mut state) = ione::app_with_state(pool.clone()).await;
+    let (_, mut state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let mut config = (*state.config).clone();
     config.relay = Some(Arc::new(ione::config::RelayConfig {
         base_url: mock.uri(),
@@ -2452,11 +2458,13 @@ async fn file_sources_build_typed_configs_retry_and_recheck_permissions() {
     .unwrap();
     set_member_permissions(&pool, ws, json!([])).await;
     assert_eq!(pending.await.unwrap().status(), StatusCode::FORBIDDEN);
-    assert!(ione::repos::RelayMappingRepo::new(pool.clone())
-        .by_alias(org, ws, "revoked_file")
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        ione::repos::RelayMappingRepo::new(runtime_pool(&pool).await)
+            .by_alias(org, ws, "revoked_file")
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(mock
         .received_requests()
         .await

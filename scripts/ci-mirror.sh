@@ -21,6 +21,8 @@ export CARGO_TERM_COLOR=always
 export RUST_BACKTRACE=1
 export SQLX_OFFLINE=true
 export IONE_SKIP_LIVE=1
+# The owner: suites migrate and write fixtures with it, and run the application as
+# ione_app (tests/support/runtime_pool.rs).
 export DATABASE_URL="${DATABASE_URL:-postgres://ione:ione@localhost:5433/ione}"
 
 # If a live Ollama is reachable, say so — IONE_SKIP_LIVE=1 keeps this run on the

@@ -12,6 +12,10 @@
 //!   DATABASE_URL=postgres://ione:ione@localhost:5433/ione IONE_SEED_DEMO=1 \
 //!     cargo test --test contract_demo_workspace -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::net::SocketAddr;
@@ -54,7 +58,7 @@ async fn spawn_app() -> (String, PgPool) {
         .await
         .expect("failed to bind");
     let addr: SocketAddr = listener.local_addr().expect("get addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move { axum::serve(listener, app).await.expect("server error") });
 
     (format!("http://{}", addr), pool)
@@ -93,12 +97,12 @@ async fn seed_is_reentrant() {
     truncate_all(&pool).await;
 
     // First seed
-    ione::demo::seeder::seed_demo_if_enabled(&pool)
+    ione::demo::seeder::seed_demo_if_enabled(&runtime_pool(&pool).await)
         .await
         .expect("first seed failed");
 
     // Second seed — must be a no-op (idempotent)
-    ione::demo::seeder::seed_demo_if_enabled(&pool)
+    ione::demo::seeder::seed_demo_if_enabled(&runtime_pool(&pool).await)
         .await
         .expect("second seed failed");
 
@@ -152,7 +156,7 @@ async fn backfill_restores_viz_slices_for_existing_demo() {
     truncate_all(&pool).await;
 
     // Seed, then simulate an "old" demo predating the viz slices.
-    ione::demo::seeder::seed_demo_if_enabled(&pool)
+    ione::demo::seeder::seed_demo_if_enabled(&runtime_pool(&pool).await)
         .await
         .expect("initial seed failed");
     sqlx::query(
@@ -175,7 +179,7 @@ async fn backfill_restores_viz_slices_for_existing_demo() {
         .expect("deleting peer failed");
 
     // Re-run: workspace exists, so this exercises the backfill path.
-    ione::demo::seeder::seed_demo_if_enabled(&pool)
+    ione::demo::seeder::seed_demo_if_enabled(&runtime_pool(&pool).await)
         .await
         .expect("backfill seed failed");
 
@@ -316,7 +320,7 @@ async fn canned_chat_bypasses_ollama() {
     std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:9");
 
     let (base, pool) = spawn_app().await;
-    ione::demo::seeder::seed_demo_if_enabled(&pool)
+    ione::demo::seeder::seed_demo_if_enabled(&runtime_pool(&pool).await)
         .await
         .expect("seed failed");
 
@@ -373,7 +377,7 @@ async fn canned_unmatched_returns_stock_reply() {
     std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:9");
 
     let (base, pool) = spawn_app().await;
-    ione::demo::seeder::seed_demo_if_enabled(&pool)
+    ione::demo::seeder::seed_demo_if_enabled(&runtime_pool(&pool).await)
         .await
         .expect("seed failed");
 
@@ -435,7 +439,7 @@ async fn demo_purge_removes_workspace_and_audit_events() {
     truncate_all(&pool).await;
 
     // Seed the demo workspace.
-    ione::demo::seeder::seed_demo_if_enabled(&pool)
+    ione::demo::seeder::seed_demo_if_enabled(&runtime_pool(&pool).await)
         .await
         .expect("seed failed");
 
@@ -453,7 +457,7 @@ async fn demo_purge_removes_workspace_and_audit_events() {
     );
 
     // Purge.
-    ione::demo::seeder::purge_demo(&pool)
+    ione::demo::seeder::purge_demo(&runtime_pool(&pool).await)
         .await
         .expect("purge_demo failed");
 

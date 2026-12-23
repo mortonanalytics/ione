@@ -31,6 +31,10 @@
 //!     DATABASE_URL=postgres://ione:ione@localhost:5433/ione_w13 \
 //!     cargo test --test peer_lifecycle_e2e_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 
@@ -108,7 +112,7 @@ async fn spawn_app() -> Harness {
     .await
     .expect("truncate failed");
 
-    let (router, state) = ione::app_with_state(pool.clone()).await;
+    let (router, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, router).await.expect("server error");
     });

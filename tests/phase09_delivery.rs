@@ -65,6 +65,10 @@
 /// ──────────────────────────────────────────────────────────────────────────
 /// All tests are #[ignore]-gated and must be run with --test-threads=1.
 /// ──────────────────────────────────────────────────────────────────────────
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -119,7 +123,7 @@ async fn spawn_app() -> (String, PgPool) {
         .expect("failed to bind random port");
     let addr: SocketAddr = listener.local_addr().expect("failed to get local addr");
 
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
@@ -407,7 +411,7 @@ async fn notification_routing_produces_delivery() {
         .connect(&db_url)
         .await
         .expect("failed to connect for state pool");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     // Call the delivery service — this is the function under test.
     ione::services::delivery::process_routing_decision(&state, routing_id)
@@ -522,7 +526,7 @@ async fn draft_routing_creates_artifact_and_pending_approval() {
         .connect(&db_url)
         .await
         .expect("failed to connect for state pool");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -643,7 +647,7 @@ async fn approval_approve_triggers_send() {
         .connect(&db_url)
         .await
         .expect("state pool connect failed");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -782,7 +786,7 @@ async fn approval_reject_does_not_send() {
         .connect(&db_url)
         .await
         .expect("state pool connect failed");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -916,7 +920,7 @@ async fn approval_idempotent_on_repeat_approve() {
         .connect(&db_url)
         .await
         .expect("state pool connect failed");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -1046,7 +1050,7 @@ async fn audit_event_actor_ref_on_approval_is_user() {
         .connect(&db_url)
         .await
         .expect("state pool connect failed");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -1160,7 +1164,7 @@ async fn audit_event_actor_ref_on_autonomous_notification_is_system() {
         .connect(&db_url)
         .await
         .expect("state pool connect failed");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -1524,7 +1528,7 @@ async fn slack_send_failure_records_error_status_and_preserves_audit() {
         .connect(&db_url)
         .await
         .expect("state pool connect failed");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     // The delivery call may return Ok (failure recorded gracefully) or Err —
     // either is acceptable as long as the side-effects below are present.
@@ -1637,7 +1641,7 @@ async fn smtp_connector_send_is_invoked() {
         .connect(&db_url)
         .await
         .expect("state pool connect failed");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     // We accept both Ok and Err from the call — the test checks side-effects.
     let delivery_result: anyhow::Result<()> =
@@ -1760,7 +1764,7 @@ async fn terminal_approval_on_noninvokable_connector_returns_ok() {
         .connect(&db_url)
         .await
         .expect("state pool connect failed");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await

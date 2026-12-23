@@ -11,6 +11,10 @@
 ///
 /// Run:
 ///   DATABASE_URL=... cargo test --test phase_rule_nested_field -- --ignored --test-threads=1
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use serde_json::{json, Value};
@@ -49,7 +53,7 @@ async fn spawn_app() -> (String, PgPool, ione::state::AppState) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let (app, state) = ione::app_with_state(pool.clone()).await;
+    let (app, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -137,9 +141,10 @@ async fn rule_nested_field_fires_for_m6_2_event() {
     insert_event(&pool, stream_id, json!({ "properties": { "mag": 6.2 } })).await;
     set_rules(&pool, workspace_id, m6_rule()).await;
 
-    let report = ione::services::rules::evaluate_workspace(&pool, workspace_id)
-        .await
-        .expect("evaluate");
+    let report =
+        ione::services::rules::evaluate_workspace(&runtime_pool(&pool).await, workspace_id)
+            .await
+            .expect("evaluate");
     assert_eq!(
         report.inserted, 1,
         "M6.2 event must match nested-field condition payload.properties.mag >= 6.0"
@@ -182,9 +187,10 @@ async fn rule_nested_field_does_not_fire_for_m5_1_event() {
     insert_event(&pool, stream_id, json!({ "properties": { "mag": 5.1 } })).await;
     set_rules(&pool, workspace_id, m6_rule()).await;
 
-    let report = ione::services::rules::evaluate_workspace(&pool, workspace_id)
-        .await
-        .expect("evaluate");
+    let report =
+        ione::services::rules::evaluate_workspace(&runtime_pool(&pool).await, workspace_id)
+            .await
+            .expect("evaluate");
     assert_eq!(
         report.inserted, 0,
         "M5.1 event must not match payload.properties.mag >= 6.0"

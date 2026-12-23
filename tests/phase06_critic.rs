@@ -60,6 +60,10 @@
 /// ──────────────────────────────────────────────────────────────────────────
 /// All tests are #[ignore]-gated and must be run with --test-threads=1.
 /// ──────────────────────────────────────────────────────────────────────────
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -106,7 +110,7 @@ async fn spawn_app() -> (String, PgPool) {
         .expect("failed to bind random port");
     let addr: SocketAddr = listener.local_addr().expect("failed to get local addr");
 
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
@@ -1068,6 +1072,6 @@ async fn survivors_cascade_on_workspace_delete() {
 /// Build an AppState from the pool by calling through the same bootstrap path
 /// the app uses.  Only needed in live-Ollama tests.
 async fn build_app_state(pool: &PgPool) -> ione::state::AppState {
-    let (_, state) = ione::app_with_state(pool.clone()).await;
+    let (_, state) = ione::app_with_state(runtime_pool(pool).await).await;
     state
 }

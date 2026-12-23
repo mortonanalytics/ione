@@ -1,7 +1,4 @@
-//! Proves that the org-isolation RLS policies actually filter rows — the
-//! positive counterpart to
-//! `identity_broker_integration::rls_policies_are_present_but_inert_as_deployed`,
-//! which pins what is still inert under the default connection.
+//! Proves that the org-isolation RLS policies actually filter rows.
 //!
 //! Enforcement needs three things, and this suite checks all three:
 //!   1. `FORCE ROW LEVEL SECURITY` on every org-scoped table (migration 0050);
@@ -9,9 +6,8 @@
 //!      created by the same migration);
 //!   3. `app.current_org_id` set per transaction (`ione::rls::org_scoped_tx`).
 //!
-//! The default `ione` role is SUPERUSER and still bypasses everything, which is
-//! exactly why adding all of this breaks no existing test — asserted here
-//! directly rather than assumed.
+//! The server runs as `ione_app`. `ione` is the migration role: it is SUPERUSER
+//! and bypasses everything, so tests use it only to migrate and write fixtures.
 //!
 //! Run: cargo test --test rls_enforcement_integration -- --ignored --test-threads=1
 
@@ -47,7 +43,7 @@ fn database_url() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| DEFAULT_DATABASE_URL.to_owned())
 }
 
-/// The pool the application uses today: role `ione`, SUPERUSER + BYPASSRLS.
+/// The migration role `ione`, SUPERUSER + BYPASSRLS. Used for fixtures.
 async fn default_pool() -> PgPool {
     let pool = PgPoolOptions::new()
         .max_connections(5)
@@ -251,8 +247,8 @@ async fn restricted_role_sees_only_the_org_in_context() {
         "restricted role saw rows with no org context set"
     );
 
-    // And the default role — the one every existing test and the dev loop use —
-    // is untouched: it is SUPERUSER, so it still sees both orgs.
+    // And the migration role, which writes every fixture, is untouched: it is
+    // SUPERUSER, so it still sees both orgs.
     let (default_super, default_bypass): (bool, bool) =
         sqlx::query_as("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
             .fetch_one(&pool)
@@ -1545,4 +1541,82 @@ async fn cleanup(pool: &PgPool, seed: &TwoOrgs) {
         .execute(pool)
         .await
         .expect("delete seeded organizations");
+}
+
+/// The deployment shape `.env.example` describes: the server migrates over
+/// `IONE_MIGRATION_DATABASE_URL` as the owner and serves over `DATABASE_URL` as
+/// `ione_app`. Runs on a new, empty database, so it also proves the order: the
+/// tables and grants the restricted role needs exist before it connects.
+#[tokio::test]
+#[ignore]
+async fn the_server_migrates_as_the_owner_and_serves_as_the_restricted_role() {
+    let pool = default_pool().await;
+    let database = format!("ione_boot_{}", Uuid::new_v4().simple());
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}")))
+        .execute(&pool)
+        .await
+        .expect("create database");
+
+    let mut owner_url = reqwest::Url::parse(&database_url()).expect("DATABASE_URL");
+    owner_url.set_path(&database);
+    let mut runtime_url = owner_url.clone();
+    runtime_url.set_username(RESTRICTED_ROLE).expect("username");
+    runtime_url
+        .set_password(Some(RESTRICTED_PASSWORD))
+        .expect("password");
+
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind")
+        .local_addr()
+        .expect("local addr")
+        .port();
+    let bind = format!("127.0.0.1:{port}");
+    let key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_ione"))
+        .env("DATABASE_URL", runtime_url.as_str())
+        .env("IONE_MIGRATION_DATABASE_URL", owner_url.as_str())
+        .env("IONE_BIND", &bind)
+        .env("IONE_TOKEN_KEY", key)
+        .env("IONE_WEBHOOK_SECRET_KEY", key)
+        .env("IONE_AUTH_MODE", "local")
+        .env("IONE_SEED_DEMO", "1")
+        .env("OLLAMA_BASE_URL", "http://127.0.0.1:9")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn ione");
+
+    let ready = format!("http://{bind}/api/v1/health/ready");
+    let started = std::time::Instant::now();
+    let mut served = false;
+    while !served
+        && child.try_wait().expect("try_wait").is_none()
+        && started.elapsed() < std::time::Duration::from_secs(60)
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        served = reqwest::get(&ready)
+            .await
+            .is_ok_and(|resp| resp.status().is_success());
+    }
+    let roles: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT usename::text FROM pg_stat_activity
+         WHERE datname = $1 AND backend_type = 'client backend'",
+    )
+    .bind(&database)
+    .fetch_all(&pool)
+    .await
+    .expect("connected roles");
+
+    // Clean up before asserting, so a failure leaves no process or database.
+    let _ = child.kill();
+    let _ = child.wait();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {database} WITH (FORCE)"
+    )))
+    .execute(&pool)
+    .await
+    .expect("drop database");
+
+    assert!(served, "the server never became ready");
+    assert_eq!(roles, [RESTRICTED_ROLE], "roles serving requests");
 }

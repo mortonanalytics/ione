@@ -19,16 +19,20 @@
 #
 # Environment overrides:
 #   IONE_BIN        — path to the ione binary (default: ./target/release/ione)
-#   NODE_A_DB       — DATABASE_URL for node A (default: postgres://ione:ione@localhost:5433/ione_a)
-#   NODE_B_DB       — DATABASE_URL for node B (default: postgres://ione:ione@localhost:5433/ione_b)
+#   NODE_A_DB       — DATABASE_URL for node A (default: postgres://ione_app:ione_app@localhost:5433/ione_a)
+#   NODE_B_DB       — DATABASE_URL for node B (default: postgres://ione_app:ione_app@localhost:5433/ione_b)
+#   NODE_A_OWNER_DB — IONE_MIGRATION_DATABASE_URL for node A (default: postgres://ione:ione@localhost:5433/ione_a)
+#   NODE_B_OWNER_DB — IONE_MIGRATION_DATABASE_URL for node B (default: postgres://ione:ione@localhost:5433/ione_b)
 
 set -euo pipefail
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 
 IONE_BIN="${IONE_BIN:-./target/release/ione}"
-NODE_A_DB="${NODE_A_DB:-postgres://ione:ione@localhost:5433/ione_a}"
-NODE_B_DB="${NODE_B_DB:-postgres://ione:ione@localhost:5433/ione_b}"
+NODE_A_DB="${NODE_A_DB:-postgres://ione_app:ione_app@localhost:5433/ione_a}"
+NODE_B_DB="${NODE_B_DB:-postgres://ione_app:ione_app@localhost:5433/ione_b}"
+NODE_A_OWNER_DB="${NODE_A_OWNER_DB:-postgres://ione:ione@localhost:5433/ione_a}"
+NODE_B_OWNER_DB="${NODE_B_OWNER_DB:-postgres://ione:ione@localhost:5433/ione_b}"
 NODE_A_BIND="127.0.0.1:3000"
 NODE_B_BIND="127.0.0.1:3001"
 BASE_A="http://${NODE_A_BIND}"
@@ -98,6 +102,7 @@ done
 log "Starting IONe Node A on ${NODE_A_BIND}..."
 IONE_BIND="${NODE_A_BIND}" \
 DATABASE_URL="${NODE_A_DB}" \
+IONE_MIGRATION_DATABASE_URL="${NODE_A_OWNER_DB}" \
 IONE_SKIP_LIVE=1 \
   "${IONE_BIN}" > "${LOG_A}" 2>&1 &
 PID_A=$!
@@ -107,6 +112,7 @@ PID_A=$!
 log "Starting IONe Node B on ${NODE_B_BIND}..."
 IONE_BIND="${NODE_B_BIND}" \
 DATABASE_URL="${NODE_B_DB}" \
+IONE_MIGRATION_DATABASE_URL="${NODE_B_OWNER_DB}" \
 IONE_SKIP_LIVE=1 \
   "${IONE_BIN}" > "${LOG_B}" 2>&1 &
 PID_B=$!

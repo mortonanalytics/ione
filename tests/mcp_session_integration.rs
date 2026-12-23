@@ -21,6 +21,10 @@
 //!     SQLX_OFFLINE=true IONE_SKIP_LIVE=1 \
 //!     cargo test --test mcp_session_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -79,7 +83,7 @@ async fn spawn_state() -> (PgPool, AppState) {
     .await
     .expect("truncate failed");
 
-    let (_router, state) = ione::app_with_state(pool.clone()).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     (pool, state)
 }
 
@@ -806,7 +810,7 @@ async fn a_valid_empty_slice_clears_sample_queries() {
 async fn fetch_slice_still_falls_back_when_the_body_is_unusable() {
     let (pool, state, peer, peer_id) = slice_fixture().await;
     peer.set_mode(SliceMode::Garbled);
-    let handle = PeerRepo::new(pool.clone())
+    let handle = PeerRepo::new(runtime_pool(&pool).await)
         .get(peer_id)
         .await
         .expect("peer lookup")
