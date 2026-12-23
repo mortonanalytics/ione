@@ -5,6 +5,10 @@
 //!   IONE_TOKEN_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
 //!     cargo test --test integration_peer_manifest -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -69,7 +73,7 @@ async fn spawn_app() -> (String, PgPool) {
         .await
         .expect("failed to bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });

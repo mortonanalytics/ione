@@ -13,6 +13,10 @@
 //!   DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
 //!     cargo test --test contract_errors -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use serde_json::Value;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::net::SocketAddr;
@@ -47,7 +51,7 @@ async fn spawn_app() -> (String, PgPool) {
         .await
         .expect("failed to bind");
     let addr: SocketAddr = listener.local_addr().expect("get addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move { axum::serve(listener, app).await.expect("server error") });
 
     (format!("http://{}", addr), pool)
@@ -215,7 +219,7 @@ async fn demo_conversation_messages_return_canned_reply() {
     // Ensure demo workspace is seeded and has at least one conversation.
     std::env::set_var("IONE_SEED_DEMO", "1");
     std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
-    let _ = ione::demo::seeder::seed_demo_if_enabled(&pool).await;
+    let _ = ione::demo::seeder::seed_demo_if_enabled(&runtime_pool(&pool).await).await;
 
     let conv_id: Uuid =
         sqlx::query_scalar("SELECT id FROM conversations WHERE workspace_id = $1 LIMIT 1")

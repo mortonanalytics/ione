@@ -1,5 +1,9 @@
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{Duration, Utc};
+use runtime_pool::runtime_pool;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::sync::{
@@ -27,7 +31,7 @@ async fn peer_import_pins_identity_retries_and_revokes_current_mapping_access() 
         .execute(&pool)
         .await
         .unwrap();
-    let (_, mut state) = ione::app_with_state(pool.clone()).await;
+    let (_, mut state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let ws: Uuid = sqlx::query_scalar("SELECT id FROM workspaces WHERE name='Operations'")
         .fetch_one(&pool)
         .await
@@ -323,7 +327,7 @@ async fn peer_import_pins_identity_retries_and_revokes_current_mapping_access() 
         "{}",
         response.text().await.unwrap_or_default()
     );
-    let mapping = ione::repos::RelayMappingRepo::new(pool.clone())
+    let mapping = ione::repos::RelayMappingRepo::new(runtime_pool(&pool).await)
         .by_alias(org, ws, "peer_report")
         .await
         .unwrap()
@@ -351,7 +355,7 @@ async fn peer_import_pins_identity_retries_and_revokes_current_mapping_access() 
             .status(),
         400
     );
-    let repo = ione::repos::RelayMappingRepo::new(pool.clone());
+    let repo = ione::repos::RelayMappingRepo::new(runtime_pool(&pool).await);
     assert_eq!(
         repo.effective_for_user(org, ws, actor).await.unwrap().len(),
         1

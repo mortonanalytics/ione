@@ -29,8 +29,7 @@ Prerequisites: Docker, Rust (1.78+), and a local Ollama install (`ollama pull ll
 git clone <this-repo> ione && cd ione
 cp .env.example .env
 docker compose up -d postgres minio
-cargo sqlx database create
-cargo sqlx migrate run
+cargo sqlx migrate run --database-url postgres://ione:ione@localhost:5433/ione
 cargo run --release
 # open http://localhost:3000
 ```
@@ -102,7 +101,8 @@ All integration tests are `#[ignore]`-gated and run serially against a live Post
 # Cheap unit path:
 cargo test --test phase01_chat
 
-# Integration, live DB, Ollama-gated where applicable:
+# Integration, live DB, Ollama-gated where applicable. DATABASE_URL is the owner
+# here: suites use it for fixtures and run the application as ione_app.
 DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
   IONE_SKIP_LIVE=1 \
   cargo test -- --ignored --test-threads=1
@@ -115,7 +115,8 @@ Unset `IONE_SKIP_LIVE` to exercise the live Ollama generator/critic/router paths
 | Var | Default | Purpose |
 |---|---|---|
 | `IONE_BIND` | `0.0.0.0:3000` | Server address |
-| `DATABASE_URL` | `postgres://ione:ione@localhost:5433/ione` | Postgres |
+| `DATABASE_URL` | `postgres://ione_app:ione_app@localhost:5433/ione` | Postgres, as the role the server runs as. Row-level security applies to `ione_app` and not to a superuser. The password is a development default: run `ALTER ROLE ione_app PASSWORD '…'` in any real deployment |
+| `IONE_MIGRATION_DATABASE_URL` | `DATABASE_URL` | Postgres, as the schema owner. Used at startup to apply migrations, then closed. Required when `DATABASE_URL` is `ione_app`, which cannot migrate |
 | `IONE_DB_MAX_CONNECTIONS` | `10` | Postgres pool size. Lower it on constrained edge hardware, raise it on a loaded node; anything unparseable or zero falls back to the default |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama HTTP |
 | `OLLAMA_MODEL` | `llama3.2:latest` | Chat default |

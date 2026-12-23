@@ -53,6 +53,10 @@
 /// Run with --test-threads=1 (serial) because tests share one Postgres DB and
 /// TRUNCATE between runs; parallel execution would cause races.
 /// ──────────────────────────────────────────────────────────────────────────
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -124,7 +128,7 @@ async fn spawn_app() -> (String, PgPool) {
     let addr: SocketAddr = listener.local_addr().expect("failed to get local addr");
 
     // `ione::app(pool)` runs bootstrap (default org + user + Phase 3 seeds).
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");

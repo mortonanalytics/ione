@@ -12,7 +12,11 @@
 //!     IONE_SKIP_LIVE=1 \
 //!     cargo test --test peer_projection_contract_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
 use ione::models::Peer;
+use runtime_pool::runtime_pool;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use uuid::Uuid;
 
@@ -152,7 +156,7 @@ async fn every_projection_hydrates_the_allowlist_gate() {
         .await
         .expect("peer org");
 
-    let by_id = ione::repos::PeerRepo::new(pool.clone())
+    let by_id = ione::repos::PeerRepo::new(runtime_pool(&pool).await)
         .get(peer_id)
         .await
         .expect("get peer")
@@ -162,7 +166,7 @@ async fn every_projection_hydrates_the_allowlist_gate() {
         "PeerRepo projection dropped the allowlist gate"
     );
 
-    let for_workspace = ione::repos::WorkspacePeerBindingRepo::new(pool.clone())
+    let for_workspace = ione::repos::WorkspacePeerBindingRepo::new(runtime_pool(&pool).await)
         .list_active_peers_for_workspace(workspace_id, org_id)
         .await
         .expect("list active peers");

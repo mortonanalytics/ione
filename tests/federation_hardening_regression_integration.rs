@@ -12,6 +12,10 @@
 //!   DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
 //!     cargo test --test federation_hardening_regression_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use chrono::Utc;
@@ -59,7 +63,7 @@ async fn spawn_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -320,7 +324,7 @@ async fn oversized_stream_event_is_rejected() {
     let (_base, pool) = spawn_app().await;
     let ws = ops_workspace_id(&pool).await;
     let stream_id = insert_stream(&pool, ws).await;
-    let repo = StreamEventRepo::new(pool.clone());
+    let repo = StreamEventRepo::new(runtime_pool(&pool).await);
 
     // > 65_536 serialized bytes: rejected, not stored.
     let big = json!({ "blob": "x".repeat(70_000) });

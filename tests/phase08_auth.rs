@@ -53,6 +53,10 @@
 /// ──────────────────────────────────────────────────────────────────────────
 /// All tests are #[ignore]-gated and must be run with --test-threads=1.
 /// ──────────────────────────────────────────────────────────────────────────
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -116,7 +120,7 @@ async fn spawn_app_with_auth_mode(auth_mode: &str) -> (String, PgPool) {
     let addr: SocketAddr = listener.local_addr().expect("failed to get local addr");
 
     // `ione::app(pool)` runs bootstrap (default org + user + Operations workspace + membership).
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
@@ -204,7 +208,7 @@ async fn broker_state_is_consumed_once_and_expiry_is_sql_scoped() {
     let (_base, pool) = spawn_app().await;
     let org_id = default_org_id(&pool).await;
     let user_id = default_user_id(&pool).await;
-    let repo = ione::repos::BrokerCredentialRepo::new(pool.clone());
+    let repo = ione::repos::BrokerCredentialRepo::new(runtime_pool(&pool).await);
     let provider = format!("provider-{}", Uuid::new_v4());
     repo.create_pending(
         user_id,

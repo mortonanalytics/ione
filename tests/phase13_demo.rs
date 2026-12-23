@@ -14,6 +14,10 @@
 /// Run:
 ///   IONE_SKIP_LIVE=1 DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
 ///     cargo test --test phase13_demo -- --ignored --test-threads=1
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::net::SocketAddr;
@@ -45,7 +49,7 @@ async fn spawn_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind node A");
     let addr: SocketAddr = listener.local_addr().expect("addr A");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move { axum::serve(listener, app).await.expect("server A error") });
 
     (format!("http://{}", addr), pool)
@@ -69,7 +73,7 @@ async fn spawn_second_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind node B");
     let addr: SocketAddr = listener.local_addr().expect("addr B");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move { axum::serve(listener, app).await.expect("server B error") });
 
     (format!("http://{}", addr), pool)
@@ -247,7 +251,7 @@ async fn two_node_demo_via_http_harness() {
 
     // ── Run delivery on Node A ────────────────────────────────────────────────
     let config = ione::config::Config::from_env();
-    let state = ione::state::AppState::new(config, pool_a.clone(), Uuid::nil(), ws_a);
+    let state = ione::state::AppState::new(config, runtime_pool(&pool_a).await, Uuid::nil(), ws_a);
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await

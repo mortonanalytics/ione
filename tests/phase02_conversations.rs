@@ -51,6 +51,10 @@
 ///                          conversation_id
 ///   Role enum values     : "user", "assistant", "system"
 /// ──────────────────────────────────────────────────────────────────────────
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -101,7 +105,7 @@ async fn spawn_app() -> (String, PgPool) {
         .expect("failed to bind random port");
     let addr: SocketAddr = listener.local_addr().expect("failed to get local addr");
 
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");

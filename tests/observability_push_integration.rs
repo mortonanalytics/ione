@@ -3,6 +3,10 @@
 //! Run: DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
 //!   cargo test --test observability_push_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use chrono::Utc;
@@ -42,7 +46,7 @@ async fn spawn_app_with_state() -> (String, PgPool, ione::state::AppState) {
     .await
     .expect("truncate");
 
-    let (app, state) = ione::app_with_state(pool.clone()).await;
+    let (app, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
     tokio::spawn(async move {

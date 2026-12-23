@@ -10,6 +10,10 @@
 //! * F6 — contract v1 §7.3 maps peer JSON-RPC `-32002` to 404 and every other
 //!   code to 502. The chart path collapsed `-32002` to 502.
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
@@ -54,7 +58,7 @@ async fn spawn_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -79,7 +83,7 @@ async fn grant_default_user_admin(pool: &PgPool) {
         .fetch_one(pool)
         .await
         .expect("default user");
-    ione::repos::OrgMembershipRepo::new(pool.clone())
+    ione::repos::OrgMembershipRepo::new(runtime_pool(pool).await)
         .grant(
             user_id,
             default_org_id(pool).await,

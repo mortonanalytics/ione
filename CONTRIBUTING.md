@@ -12,8 +12,7 @@ Thanks for considering a contribution. IONe is **pre-alpha** and maintained by a
 ```bash
 docker compose up -d postgres minio
 cp .env.example .env
-cargo sqlx database create
-cargo sqlx migrate run
+cargo sqlx migrate run --database-url postgres://ione:ione@localhost:5433/ione
 cargo run
 ```
 
@@ -37,7 +36,7 @@ ollama pull llama3.2:latest qwen3:14b phi4-reasoning:14b qwen3:8b nomic-embed-te
 - Gate live external calls behind `IONE_SKIP_LIVE=1`; tests must pass with that env set in CI.
 - Write tests **from the contract**, not from existing code. Contract-red first, then implement until green.
 
-Run the full suite:
+Run the full suite. `DATABASE_URL` is the owner here: suites use it to migrate and write fixtures, and hand the application a `runtime_pool` (`tests/support/runtime_pool.rs`) connected as `ione_app`.
 
 ```bash
 cargo test --test phase01_chat

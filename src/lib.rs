@@ -64,7 +64,7 @@ pub async fn app_with_state(pool: PgPool) -> (Router, state::AppState) {
 /// only hit `/api/v1/health`, `/api/v1/chat`, and static assets.
 pub async fn app_no_db() -> Router {
     let db_url = std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://ione:ione@localhost:5433/ione".to_string());
+        .unwrap_or_else(|_| "postgres://ione_app:ione_app@localhost:5433/ione".to_string());
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect_lazy(&db_url)
         .expect("connect_lazy failed");

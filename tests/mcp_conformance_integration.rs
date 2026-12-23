@@ -18,6 +18,10 @@
 //!     SQLX_OFFLINE=true IONE_SKIP_LIVE=1 \
 //!     cargo test --test mcp_conformance_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -409,7 +413,7 @@ async fn setup_pool() -> PgPool {
 
 async fn spawn_state() -> (PgPool, AppState) {
     let pool = setup_pool().await;
-    let (_router, state) = ione::app_with_state(pool.clone()).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     (pool, state)
 }
 
@@ -820,7 +824,7 @@ async fn resource_read_round_trips_over_sse() {
     let (pool, state) = spawn_state().await;
     let org_id = default_org_id(&pool).await;
     let peer_id = insert_active_peer(&pool, org_id, "resread", &handle.mcp_url).await;
-    let peer = PeerRepo::new(pool.clone())
+    let peer = PeerRepo::new(runtime_pool(&pool).await)
         .get(peer_id)
         .await
         .expect("peer lookup")
@@ -872,7 +876,7 @@ async fn active_peer_sse_session_starts_at_boot() {
     assert_eq!(stored.1, "active");
 
     // Restart: build a new app over the same database.
-    let (_router, _restarted) = ione::app_with_state(pool.clone()).await;
+    let (_router, _restarted) = ione::app_with_state(runtime_pool(&pool).await).await;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {

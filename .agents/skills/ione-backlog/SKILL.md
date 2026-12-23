@@ -41,7 +41,7 @@ Write a failing contract test first, then the smallest safe change that passes i
 Run the gates the change actually touches, and run them before the PR, not after:
 
 - always: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --lib --bins`, `cargo test --test phase01_chat`
-- persistence or federation: `docker compose up -d postgres minio`, `cargo sqlx migrate run`, then each relevant suite as `DATABASE_URL=postgres://ione:ione@localhost:5433/ione IONE_SKIP_LIVE=1 cargo test --test <suite> -- --include-ignored --test-threads=1`
+- persistence or federation: `docker compose up -d postgres minio`, `cargo sqlx migrate run --database-url postgres://ione:ione@localhost:5433/ione`, then each relevant suite as `DATABASE_URL=postgres://ione:ione@localhost:5433/ione IONE_SKIP_LIVE=1 cargo test --test <suite> -- --include-ignored --test-threads=1`
 - static UI or browser contract: `npm run test:e2e`
 
 Before merge, run the full gate, `./scripts/ci-mirror.sh` (add `--with-e2e` for UI or browser-contract changes), on the branch rebased onto `origin/main`. There is no hosted CI behind it. If the runner cannot start Postgres, MinIO, or a browser, the gate did not run: say which and why, and do not merge.

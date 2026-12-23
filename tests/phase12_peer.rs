@@ -13,6 +13,10 @@
 ///     cargo test --test phase12_peer -- --ignored --test-threads=1
 ///
 /// All tests are #[ignore]-gated and must be run with --test-threads=1.
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -48,7 +52,7 @@ async fn spawn_app() -> (String, PgPool) {
         .expect("failed to bind random port");
     let addr: SocketAddr = listener.local_addr().expect("failed to get local addr");
 
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
@@ -94,7 +98,7 @@ async fn spawn_second_app() -> (String, PgPool) {
         .expect("failed to bind port B");
     let addr: SocketAddr = listener.local_addr().expect("failed to get addr B");
 
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server B error");
@@ -142,7 +146,7 @@ async fn grant_default_user_admin(pool: &PgPool, workspace_id: Uuid) {
         .execute(pool)
         .await
         .expect("insert admin membership");
-    ione::repos::OrgMembershipRepo::new(pool.clone())
+    ione::repos::OrgMembershipRepo::new(runtime_pool(pool).await)
         .grant(
             user_id,
             default_org_id(pool).await,
@@ -721,7 +725,7 @@ async fn peer_routing_invokes_propose_artifact_on_peer() {
 
     // Build AppState for A to call process_routing_decision.
     let config = ione::config::Config::from_env();
-    let state = ione::state::AppState::new(config, pool_a.clone(), Uuid::nil(), ws_a);
+    let state = ione::state::AppState::new(config, runtime_pool(&pool_a).await, Uuid::nil(), ws_a);
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -780,7 +784,7 @@ async fn peer_unreachable_records_audit() {
         insert_routing_decision(&pool, survivor_id, "peer", json!({ "peer_id": peer_id })).await;
 
     let config = ione::config::Config::from_env();
-    let state = ione::state::AppState::new(config, pool.clone(), Uuid::nil(), ws);
+    let state = ione::state::AppState::new(config, runtime_pool(&pool).await, Uuid::nil(), ws);
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -850,7 +854,7 @@ async fn sharing_policy_blocks_disallowed_severity() {
         insert_routing_decision(&pool, survivor_id, "peer", json!({ "peer_id": peer_id })).await;
 
     let config = ione::config::Config::from_env();
-    let state = ione::state::AppState::new(config, pool.clone(), Uuid::nil(), ws);
+    let state = ione::state::AppState::new(config, runtime_pool(&pool).await, Uuid::nil(), ws);
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -932,7 +936,7 @@ async fn sharing_policy_allows_matched_severity() {
         insert_routing_decision(&pool, survivor_id, "peer", json!({ "peer_id": peer_id })).await;
 
     let config = ione::config::Config::from_env();
-    let state = ione::state::AppState::new(config, pool.clone(), Uuid::nil(), ws);
+    let state = ione::state::AppState::new(config, runtime_pool(&pool).await, Uuid::nil(), ws);
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await
@@ -1025,7 +1029,7 @@ async fn two_node_federation_end_to_end() {
         .expect("count before");
 
     let config = ione::config::Config::from_env();
-    let state = ione::state::AppState::new(config, pool_a.clone(), Uuid::nil(), ws_a);
+    let state = ione::state::AppState::new(config, runtime_pool(&pool_a).await, Uuid::nil(), ws_a);
 
     ione::services::delivery::process_routing_decision(&state, routing_id)
         .await

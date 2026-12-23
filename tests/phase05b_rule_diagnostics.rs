@@ -1,3 +1,7 @@
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -37,7 +41,7 @@ async fn spawn_app() -> (String, PgPool, ione::state::AppState) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let (app, state) = ione::app_with_state(pool.clone()).await;
+    let (app, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -313,7 +317,7 @@ async fn rule_deterministic_survivor_signals_endpoint_not_critic_gated() {
 async fn rule_diagnostics_pipeline_stage_constraint_allows_append() {
     let (_base, pool, _state) = spawn_app().await;
     let workspace_id = workspace_id(&pool).await;
-    let repo = ione::repos::PipelineEventRepo::new(pool.clone());
+    let repo = ione::repos::PipelineEventRepo::new(runtime_pool(&pool).await);
     let event = repo
         .append(ione::models::PipelineEventInput {
             workspace_id,
@@ -350,9 +354,10 @@ async fn rule_typed_declared_number_string_matches() {
     )
     .await;
 
-    let report = ione::services::rules::evaluate_workspace(&pool, workspace_id)
-        .await
-        .expect("evaluate");
+    let report =
+        ione::services::rules::evaluate_workspace(&runtime_pool(&pool).await, workspace_id)
+            .await
+            .expect("evaluate");
     assert_eq!(report.inserted, 1);
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM signals WHERE source = 'rule'")
         .fetch_one(&pool)
@@ -409,7 +414,7 @@ async fn rule_typed_declared_string_and_mismatch_diagnostic() {
             .expect("signal count");
     assert_eq!(signal_count, 1);
 
-    let snap = ione::repos::RuleDiagnosticsRepo::new(pool.clone())
+    let snap = ione::repos::RuleDiagnosticsRepo::new(runtime_pool(&pool).await)
         .get(workspace_id)
         .await
         .expect("diagnostics")

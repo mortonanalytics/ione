@@ -59,6 +59,10 @@
 /// ──────────────────────────────────────────────────────────────────────────
 /// All tests are #[ignore]-gated and must be run with --test-threads=1.
 /// ──────────────────────────────────────────────────────────────────────────
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -106,7 +110,7 @@ async fn spawn_app() -> (String, PgPool) {
         .expect("failed to bind random port");
     let addr: SocketAddr = listener.local_addr().expect("failed to get local addr");
 
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
@@ -454,7 +458,7 @@ async fn scheduler_run_router_for_survivor() {
 
     // Call the test hook that simulates a canned model response (no Ollama needed).
     let decisions: Vec<ione::models::RoutingDecision> =
-        ione::services::router::classify_with_response(&pool, survivor_id, raw, "flagged", false)
+        ione::services::router::classify_with_response(&runtime_pool(&pool).await, survivor_id, raw, "flagged", false)
             .await
             .expect("classify_with_response must not return Err — router not implemented (expected failure)");
 
@@ -640,9 +644,15 @@ async fn classifier_model_stored_on_decision() {
 
     let raw = r#"{"targets":[{"kind":"feed","rationale":"model storage test"}]}"#;
 
-    ione::services::router::classify_with_response(&pool, survivor_id, raw, "routine", false)
-        .await
-        .expect("classify_with_response failed (expected failure — router not implemented)");
+    ione::services::router::classify_with_response(
+        &runtime_pool(&pool).await,
+        survivor_id,
+        raw,
+        "routine",
+        false,
+    )
+    .await
+    .expect("classify_with_response failed (expected failure — router not implemented)");
 
     let model: Option<String> = sqlx::query_scalar(
         "SELECT classifier_model FROM routing_decisions WHERE survivor_id = $1 LIMIT 1",
@@ -946,7 +956,7 @@ async fn approval_required_flagged_routes_draft_on_classifier_outage() {
         .connect(&db_url)
         .await
         .expect("state pool connect failed");
-    let (_router, state) = ione::app_with_state(state_pool).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&state_pool).await).await;
 
     let rows = ione::services::router::classify_survivor(&state, survivor_id)
         .await

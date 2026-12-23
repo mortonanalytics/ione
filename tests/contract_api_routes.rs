@@ -14,6 +14,10 @@
 //!   DATABASE_URL=postgres://ione:ione@localhost:5433/ione \
 //!     cargo test --test contract_api_routes -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
@@ -43,7 +47,7 @@ async fn spawn_app() -> (String, PgPool) {
         .await
         .expect("failed to bind");
     let addr: SocketAddr = listener.local_addr().expect("get addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move { axum::serve(listener, app).await.expect("server error") });
 
     (format!("http://{}", addr), pool)

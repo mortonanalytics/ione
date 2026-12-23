@@ -4,6 +4,10 @@
 //!
 //! Run: cargo test --test audit_export_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
@@ -47,7 +51,7 @@ async fn spawn_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -195,7 +199,7 @@ async fn phase1_repo_write_scrub() {
     let ws = default_workspace_id(&pool).await;
 
     let body_4kb = "x".repeat(4096);
-    let repo = ione::repos::AuditEventRepo::new(pool.clone());
+    let repo = ione::repos::AuditEventRepo::new(runtime_pool(&pool).await);
     let inserted = repo
         .insert(
             Some(ws),

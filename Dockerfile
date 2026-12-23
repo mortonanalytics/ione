@@ -2,7 +2,7 @@
 # Multi-stage build for the IONe server binary.
 # IONe uses runtime sqlx queries (no compile-time query! macros), so no database
 # is needed at build time. Migrations are embedded via sqlx::migrate!("./migrations")
-# and run on startup against DATABASE_URL.
+# and run on startup against IONE_MIGRATION_DATABASE_URL, or DATABASE_URL if unset.
 
 FROM rust:1-bookworm AS builder
 WORKDIR /build

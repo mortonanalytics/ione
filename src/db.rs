@@ -47,6 +47,22 @@ pub async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
         .context("migration failed")
 }
 
+/// Apply migrations over `migration_url`, then return the pool the server runs on.
+///
+/// The server runs as `ione_app`, which owns nothing and so cannot migrate. The
+/// owner goes first because migration 0050 creates `ione_app`: on an empty
+/// database there is no such role to connect as yet. Without a separate URL,
+/// `database_url` does both jobs.
+pub async fn migrate_and_connect(
+    database_url: &str,
+    migration_url: Option<&str>,
+) -> anyhow::Result<PgPool> {
+    let owner = connect(migration_url.unwrap_or(database_url)).await?;
+    migrate(&owner).await?;
+    owner.close().await;
+    connect(database_url).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::{max_connections_from, DEFAULT_MAX_CONNECTIONS};

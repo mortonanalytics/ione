@@ -6,6 +6,10 @@
 ///
 /// Run:
 ///   DATABASE_URL=... cargo test --test phase_geojson_poll -- --ignored --test-threads=1
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use chrono::{TimeZone, Utc};
@@ -52,7 +56,7 @@ async fn spawn_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     // create_connector is gated by workspace:write (HP-H1). Grant the bootstrap
     // 'member' role on Operations so the connector-create tests authorize.
@@ -188,7 +192,7 @@ async fn upsert_named_returns_view_config() {
     let connector_id = insert_connector(&pool, workspace_id, "geojson-test", json!({})).await;
     let config = view_config("magnitude");
 
-    let stream = StreamRepo::new(pool.clone())
+    let stream = StreamRepo::new(runtime_pool(&pool).await)
         .upsert_named(connector_id, "earthquakes", json!({}), Some(config.clone()))
         .await
         .expect("upsert stream");
@@ -380,7 +384,7 @@ async fn dedup_insert_reports_update_not_insert() {
     let workspace_id = default_workspace_id(&pool).await;
     let connector_id = insert_connector(&pool, workspace_id, "geojson-test", json!({})).await;
     let stream_id = insert_stream(&pool, connector_id, Some(view_config("magnitude"))).await;
-    let repo = StreamEventRepo::new(pool.clone());
+    let repo = StreamEventRepo::new(runtime_pool(&pool).await);
     let observed_at = Utc.timestamp_millis_opt(1779991039445).single().unwrap();
 
     let first = repo
@@ -425,7 +429,7 @@ async fn distinct_dedup_keys_same_timestamp_both_insert() {
     let workspace_id = default_workspace_id(&pool).await;
     let connector_id = insert_connector(&pool, workspace_id, "geojson-test", json!({})).await;
     let stream_id = insert_stream(&pool, connector_id, None).await;
-    let repo = StreamEventRepo::new(pool.clone());
+    let repo = StreamEventRepo::new(runtime_pool(&pool).await);
     let observed_at = Utc.timestamp_millis_opt(1779991039445).single().unwrap();
 
     for key in ["a", "b"] {
@@ -451,7 +455,7 @@ async fn keyless_same_timestamp_still_dedups() {
     let workspace_id = default_workspace_id(&pool).await;
     let connector_id = insert_connector(&pool, workspace_id, "geojson-test", json!({})).await;
     let stream_id = insert_stream(&pool, connector_id, None).await;
-    let repo = StreamEventRepo::new(pool.clone());
+    let repo = StreamEventRepo::new(runtime_pool(&pool).await);
     let observed_at = Utc.timestamp_millis_opt(1779991039445).single().unwrap();
 
     let first = repo

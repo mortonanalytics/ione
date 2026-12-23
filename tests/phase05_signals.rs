@@ -73,6 +73,10 @@
 /// ──────────────────────────────────────────────────────────────────────────
 /// All tests are #[ignore]-gated and must be run with --test-threads=1.
 /// ──────────────────────────────────────────────────────────────────────────
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 
 use reqwest::StatusCode;
@@ -121,7 +125,7 @@ async fn spawn_app() -> (String, PgPool) {
         .expect("failed to bind random port");
     let addr: SocketAddr = listener.local_addr().expect("failed to get local addr");
 
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
 
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
@@ -313,7 +317,7 @@ async fn rule_match_creates_signal() {
     .await;
 
     // Call the rules service (does not exist yet — expected failure)
-    ione::services::rules::evaluate_workspace(&pool, ws_id)
+    ione::services::rules::evaluate_workspace(&runtime_pool(&pool).await, ws_id)
         .await
         .expect("evaluate_workspace returned an error");
 
@@ -405,7 +409,7 @@ async fn rule_no_match_creates_no_signal() {
     )
     .await;
 
-    ione::services::rules::evaluate_workspace(&pool, ws_id)
+    ione::services::rules::evaluate_workspace(&runtime_pool(&pool).await, ws_id)
         .await
         .expect("evaluate_workspace returned an error");
 
@@ -458,7 +462,7 @@ async fn invalid_rule_expression_does_not_crash() {
     insert_stream_event(&pool, stream_id, json!({ "humidity": 10 })).await;
 
     // Must not panic
-    let result = ione::services::rules::evaluate_workspace(&pool, ws_id).await;
+    let result = ione::services::rules::evaluate_workspace(&runtime_pool(&pool).await, ws_id).await;
 
     // The service must return Ok (absorbing the parse error) or an Err that
     // does not propagate as a panic.  Both are acceptable; a panic fails the test.
@@ -531,7 +535,7 @@ async fn generator_produces_structured_signal() {
     }
 
     // Call the generator service (does not exist yet — expected failure)
-    ione::services::generator::run_for_workspace(&pool, ws_id)
+    ione::services::generator::run_for_workspace(&runtime_pool(&pool).await, ws_id)
         .await
         .expect("generator::run_for_workspace returned an error");
 
@@ -1041,7 +1045,7 @@ async fn scheduler_tick_is_idempotent_for_already_ingested_events() {
     insert_stream_event(&pool, stream_id, json!({ "humidity": 10 })).await;
 
     // First tick
-    ione::services::rules::evaluate_workspace(&pool, ws_id)
+    ione::services::rules::evaluate_workspace(&runtime_pool(&pool).await, ws_id)
         .await
         .expect("first evaluate_workspace call failed");
 
@@ -1059,7 +1063,7 @@ async fn scheduler_tick_is_idempotent_for_already_ingested_events() {
     );
 
     // Second tick — same event, same rule
-    ione::services::rules::evaluate_workspace(&pool, ws_id)
+    ione::services::rules::evaluate_workspace(&runtime_pool(&pool).await, ws_id)
         .await
         .expect("second evaluate_workspace call failed");
 
@@ -1114,7 +1118,7 @@ async fn signals_include_evidence_event_ids() {
 
     let event_id = insert_stream_event(&pool, stream_id, json!({ "humidity": 5 })).await;
 
-    ione::services::rules::evaluate_workspace(&pool, ws_id)
+    ione::services::rules::evaluate_workspace(&runtime_pool(&pool).await, ws_id)
         .await
         .expect("evaluate_workspace failed");
 

@@ -22,6 +22,10 @@
 //!     SQLX_OFFLINE=true IONE_SKIP_LIVE=1 \
 //!     cargo test --test tool_allowlist_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -81,7 +85,7 @@ async fn spawn_state() -> (PgPool, AppState) {
     .await
     .expect("truncate failed");
 
-    let (_router, state) = ione::app_with_state(pool.clone()).await;
+    let (_router, state) = ione::app_with_state(runtime_pool(&pool).await).await;
     (pool, state)
 }
 
@@ -389,7 +393,7 @@ async fn an_approved_call_for_a_tool_removed_from_the_allowlist_is_denied() {
             .expect("approval id");
 
     // The operator narrows the allowlist between enqueue and approval.
-    ione::repos::PeerRepo::new(f.pool.clone())
+    ione::repos::PeerRepo::new(runtime_pool(&f.pool).await)
         .set_allowlist(f.peer_id, &json!([TOOL_ALLOWED]))
         .await
         .expect("narrow the allowlist");

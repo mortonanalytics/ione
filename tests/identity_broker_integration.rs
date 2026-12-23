@@ -18,6 +18,10 @@
 //!     IONE_SKIP_LIVE=1 \
 //!     cargo test --test identity_broker_integration -- --ignored --test-threads=1
 
+#[path = "support/runtime_pool.rs"]
+mod runtime_pool;
+
+use runtime_pool::runtime_pool;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -80,7 +84,7 @@ async fn spawn_app() -> (String, PgPool) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    let app = ione::app(pool.clone()).await;
+    let app = ione::app(runtime_pool(&pool).await).await;
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("server error");
     });
@@ -1167,32 +1171,15 @@ async fn operator_authenticates_once_then_peer_mcp_carries_the_delegated_token()
     );
 }
 
-// ─── GAP C: RLS policies still do not bind the default connection role ────────
+// ─── GAP C: RLS policies bind the role the application runs as ────────────────
 
-/// AC-15 of md/design/identity-broker.md is satisfied only for a deployment that
-/// connects as the restricted `ione_app` role. Under the default `ione`
-/// connection — every existing test, `docker compose`, CI, and the dev loop —
-/// the policies still do not filter anything, and this test proves the actual
-/// state rather than the intended one.
-///
-/// Migration 0050 fixed two of the three original reasons: every org-scoped
-/// table now declares `FORCE ROW LEVEL SECURITY`, and a non-owner,
-/// non-BYPASSRLS role exists. What remains is the third: `ione` is SUPERUSER and
-/// holds BYPASSRLS, and Postgres lets such a role past the row-security system
-/// unconditionally — `FORCE` does not apply to it. So the guard on this
-/// connection is still the application-layer `WHERE org_id = $n` predicate,
-/// covered by `delegation_management_is_rbac_and_org_scoped` and the existing
-/// rbac/binding suites.
-///
-/// The positive half — the same policies filtering rows for real — lives in
-/// tests/rls_enforcement_integration.rs, which connects as `ione_app`.
-///
-/// This test fails the moment the default role stops bypassing RLS, which is the
-/// point at which every unmigrated repository query becomes org-blind and the
-/// remaining migration work in md/design/identity-broker.md must be finished.
+/// AC-15 of md/design/identity-broker.md. The rest of this suite runs the
+/// application on `runtime_pool`; this pins that the pool's role is one the
+/// policies apply to. Per-repository coverage is in
+/// tests/rls_enforcement_integration.rs.
 #[tokio::test]
 #[ignore]
-async fn rls_policies_are_present_but_inert_as_deployed() {
+async fn rls_policies_bind_the_runtime_role() {
     let f = fixture().await;
     let guarded = [
         "broker_credentials",
@@ -1229,58 +1216,32 @@ async fn rls_policies_are_present_but_inert_as_deployed() {
         );
     }
 
-    // The default role bypasses regardless of FORCE, because it is SUPERUSER and
-    // holds BYPASSRLS. That is why activating RLS broke no existing suite.
+    let runtime = runtime_pool(&f.pool).await;
     let (superuser, bypassrls): (bool, bool) =
         sqlx::query_as("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
-            .fetch_one(&f.pool)
+            .fetch_one(&runtime)
             .await
-            .expect("default role attributes");
+            .expect("runtime role attributes");
     assert!(
-        superuser || bypassrls,
-        "the default connection role no longer bypasses RLS — every unmigrated \
-         repository query is now org-blind; finish the AC-15 migration"
+        !superuser && !bypassrls,
+        "the runtime role bypasses RLS, so no policy applies to the application"
     );
 
-    // Only the migrated repositories set the org context, and they set it with
-    // transaction scope, so nothing is left behind on an idle pooled connection.
-    assert_eq!(
-        read_table_data(&f.base, f.workspace_id, f.peer_id)
-            .await
-            .status(),
-        StatusCode::OK
-    );
-    let org_context: Option<String> =
-        sqlx::query_scalar("SELECT current_setting('app.current_org_id', true)")
-            .fetch_one(&f.pool)
-            .await
-            .expect("org context");
-    assert!(
-        org_context.is_none() || org_context.as_deref() == Some(""),
-        "app.current_org_id is unexpectedly set to {org_context:?}"
-    );
-
-    // And even with the variable set to a foreign org, the policy does not
-    // constrain the application role.
+    // Under a foreign org's context the row is invisible, even to a query that
+    // names its org.
     let other_org = insert_org(&f.pool, "RLS Other Org").await;
-    insert_broker_credential(&f.pool, f.user_id, f.org_id, "visible-anyway", None).await;
+    insert_broker_credential(&f.pool, f.user_id, f.org_id, "hidden-from-other-org", None).await;
 
-    let mut conn = f.pool.acquire().await.expect("pinned connection");
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SET app.current_org_id = '{other_org}'"
-    )))
-    .execute(&mut *conn)
-    .await
-    .expect("set org context");
-    let visible: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM broker_credentials WHERE org_id = $1")
-            .bind(f.org_id)
-            .fetch_one(&mut *conn)
+    for (context, expected) in [(f.org_id, 1), (other_org, 0)] {
+        let mut tx = ione::rls::org_scoped_tx(&runtime, context)
             .await
-            .expect("count under foreign org context");
-    assert_eq!(
-        visible, 1,
-        "RLS is now enforced for the default connection role — AC-15 can be \
-         claimed for the whole binary and this test should be replaced"
-    );
+            .expect("org-scoped transaction");
+        let visible: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM broker_credentials WHERE org_id = $1")
+                .bind(f.org_id)
+                .fetch_one(&mut *tx)
+                .await
+                .expect("count broker credentials");
+        assert_eq!(visible, expected, "rows visible under context {context}");
+    }
 }
