@@ -90,6 +90,10 @@ async fn reject_private_resolutions(url: &Url) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Cap on every OAuth/OIDC response read on the identity path: token, JWKS,
+/// OpenID configuration and client registration.
+pub(crate) const MAX_OAUTH_RESPONSE_BYTES: usize = 64_000;
+
 pub(crate) async fn read_json_body(
     resp: reqwest::Response,
     max_bytes: usize,

@@ -24,9 +24,15 @@ use crate::{
     error::AppError,
     models::Peer,
     repos::{PeerRepo, WorkspacePeerDelegationRepo},
-    services::{peer_oauth::PeerDiscovery, IdentityAuditWriter, IdentityEvent},
+    services::{
+        peer_oauth::{PeerDiscovery, TokenResp},
+        IdentityAuditWriter, IdentityEvent,
+    },
     state::AppState,
-    util::token_crypto,
+    util::{
+        safe_http::{read_json_body, MAX_OAUTH_RESPONSE_BYTES},
+        token_crypto,
+    },
 };
 
 /// Refresh a delegated token this many seconds before it actually expires, so a
@@ -110,7 +116,7 @@ pub async fn complete(state: &AppState, nonce: &str, code: &str) -> Result<Deleg
         .map_err(AppError::Internal)?
         .ok_or_else(|| AppError::BadRequest("invalid or expired delegation state".into()))?;
 
-    let tokens: crate::services::peer_oauth::TokenResp = state
+    let resp = state
         .http
         .post(&pending.token_endpoint)
         .form(&[
@@ -124,9 +130,10 @@ pub async fn complete(state: &AppState, nonce: &str, code: &str) -> Result<Deleg
         .await
         .map_err(|e| AppError::BrokerUpstream(format!("peer token exchange failed: {e}")))?
         .error_for_status()
-        .map_err(|e| AppError::BrokerUpstream(format!("peer token exchange status: {e}")))?
-        .json()
+        .map_err(|e| AppError::BrokerUpstream(format!("peer token exchange status: {e}")))?;
+    let tokens = read_json_body(resp, MAX_OAUTH_RESPONSE_BYTES)
         .await
+        .and_then(|body| Ok(serde_json::from_value::<TokenResp>(body)?))
         .map_err(|e| AppError::BrokerUpstream(format!("peer token response is not json: {e}")))?;
 
     let access_ciphertext = token_crypto::encrypt_versioned(tokens.access_token.as_bytes())
@@ -235,7 +242,7 @@ pub async fn resolve(pool: &PgPool, http: &reqwest::Client, peer: &Peer) -> Resu
     let refresh_token = String::from_utf8(refresh_plaintext)
         .context("delegated peer refresh token is not utf-8")?;
 
-    let tokens: crate::services::peer_oauth::TokenResp = http
+    let resp = http
         .post(&material.token_endpoint)
         .form(&[
             ("grant_type", "refresh_token"),
@@ -246,9 +253,10 @@ pub async fn resolve(pool: &PgPool, http: &reqwest::Client, peer: &Peer) -> Resu
         .await
         .context("delegated peer token refresh request failed")?
         .error_for_status()
-        .context("delegated peer token refresh status")?
-        .json()
+        .context("delegated peer token refresh status")?;
+    let tokens = read_json_body(resp, MAX_OAUTH_RESPONSE_BYTES)
         .await
+        .and_then(|body| Ok(serde_json::from_value::<TokenResp>(body)?))
         .context("delegated peer token refresh json")?;
 
     let access_ciphertext = token_crypto::encrypt_versioned(tokens.access_token.as_bytes())

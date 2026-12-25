@@ -309,6 +309,56 @@ async fn expired_peer_token_refreshes_before_map_fanout() {
 
 #[tokio::test]
 #[ignore]
+async fn peer_token_refresh_refuses_an_oversized_response() {
+    let (_base, pool) = spawn_app().await;
+    let workspace_id = default_workspace_id(&pool).await;
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/.well-known/oauth-authorization-server"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "authorization_endpoint": format!("{}/authorize", mock.uri()),
+            "token_endpoint": format!("{}/token", mock.uri())
+        })))
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "a",
+            "token_type": "Bearer",
+            "pad": "x".repeat(70_000)
+        })))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let peer_id = insert_peer_with_tokens(
+        &pool,
+        workspace_id,
+        &mock.uri(),
+        "stale-access",
+        "refresh-token",
+        "now() - interval '5 minutes'",
+    )
+    .await;
+    let app_pool = runtime_pool(&pool).await;
+    let peer = ione::repos::PeerRepo::new(app_pool.clone())
+        .get(peer_id)
+        .await
+        .expect("load peer")
+        .expect("peer exists");
+
+    let err = ione::services::peer_tokens::refresh_access_token(
+        &app_pool,
+        &reqwest::Client::new(),
+        &peer,
+    )
+    .await
+    .expect_err("oversize");
+    assert_eq!(err.to_string(), "peer refresh token json");
+}
+
+#[tokio::test]
+#[ignore]
 async fn peer_token_refresh_retries_once_after_401() {
     let (base, pool) = spawn_app().await;
     let workspace_id = default_workspace_id(&pool).await;

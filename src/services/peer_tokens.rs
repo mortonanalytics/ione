@@ -13,7 +13,13 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 use crate::{
-    models::Peer, repos::PeerRepo, services::peer_oauth::PeerDiscovery, util::token_crypto,
+    models::Peer,
+    repos::PeerRepo,
+    services::peer_oauth::PeerDiscovery,
+    util::{
+        safe_http::{read_json_body, MAX_OAUTH_RESPONSE_BYTES},
+        token_crypto,
+    },
 };
 
 const REFRESH_SKEW_SECONDS: i64 = 60;
@@ -391,7 +397,7 @@ pub async fn refresh_access_token(
         .context("peer has no oauth client id")?;
     let discovery = discover_peer(peer, http).await?;
 
-    let tokens: RefreshTokenResp = http
+    let resp = http
         .post(&discovery.token_endpoint)
         .form(&[
             ("grant_type", "refresh_token"),
@@ -402,9 +408,10 @@ pub async fn refresh_access_token(
         .await
         .context("peer refresh token request failed")?
         .error_for_status()
-        .context("peer refresh token status")?
-        .json()
+        .context("peer refresh token status")?;
+    let tokens = read_json_body(resp, MAX_OAUTH_RESPONSE_BYTES)
         .await
+        .and_then(|body| Ok(serde_json::from_value::<RefreshTokenResp>(body)?))
         .context("peer refresh token json")?;
 
     let access_hash = sha256_hex(&tokens.access_token);

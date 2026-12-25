@@ -4,7 +4,11 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{error::AppError, state::AppState};
+use crate::{
+    error::AppError,
+    state::AppState,
+    util::safe_http::{read_json_body, MAX_OAUTH_RESPONSE_BYTES},
+};
 
 #[derive(Debug, Deserialize)]
 pub struct PeerDiscovery {
@@ -156,7 +160,7 @@ pub async fn begin_federation(
                     "token_endpoint_auth_method": "none"
                 })
             };
-            let register_resp: RegisterResp = state
+            let resp = state
                 .http
                 .post(registration_endpoint)
                 .json(&body)
@@ -164,9 +168,10 @@ pub async fn begin_federation(
                 .await
                 .context("peer register")?
                 .error_for_status()
-                .context("peer register status")?
-                .json()
+                .context("peer register status")?;
+            let register_resp = read_json_body(resp, MAX_OAUTH_RESPONSE_BYTES)
                 .await
+                .and_then(|body| Ok(serde_json::from_value::<RegisterResp>(body)?))
                 .context("peer register json")?;
             register_resp.client_id
         }
@@ -251,7 +256,7 @@ pub async fn complete_callback(
         ("client_id", &pending.client_id),
         ("redirect_uri", &pending.redirect_uri),
     ];
-    let tokens: TokenResp = state
+    let resp = state
         .http
         .post(&pending.discovery.token_endpoint)
         .form(&form)
@@ -259,9 +264,10 @@ pub async fn complete_callback(
         .await
         .context("peer token exchange")?
         .error_for_status()
-        .context("peer token status")?
-        .json()
+        .context("peer token status")?;
+    let tokens = read_json_body(resp, MAX_OAUTH_RESPONSE_BYTES)
         .await
+        .and_then(|body| Ok(serde_json::from_value::<TokenResp>(body)?))
         .context("peer token json")?;
     let access_hash = sha256_hex(&tokens.access_token);
     let access_ciphertext = crate::util::token_crypto::encrypt_token(&tokens.access_token)?;
