@@ -593,6 +593,51 @@ async fn refresh_failure_audits_failure_and_preserves_the_stored_token() {
     );
 }
 
+/// A token response over the 64,000-byte cap is an upstream failure, even though
+/// it is a 200 carrying a usable token.
+#[tokio::test]
+#[ignore]
+async fn refresh_refuses_an_oversized_token_response() {
+    let f = fixture().await;
+    let provider = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "oversized-access-token",
+            "token_type": "Bearer",
+            "pad": "x".repeat(70_000),
+        })))
+        .expect(1)
+        .mount(&provider)
+        .await;
+    std::env::set_var("IONE_TEST_TOKEN_URL", format!("{}/token", provider.uri()));
+
+    let connection_id = insert_broker_credential(
+        &f.pool,
+        f.user_id,
+        f.org_id,
+        "surviving-access-token",
+        Some("stored-refresh-token"),
+    )
+    .await;
+
+    let resp = reqwest::Client::new()
+        .post(format!(
+            "{}/api/v1/broker/connections/{connection_id}/refresh",
+            f.base
+        ))
+        .send()
+        .await
+        .expect("refresh");
+    assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+    let body: Value = resp.json().await.expect("error body");
+    assert_eq!(body["error"], "broker_upstream", "{body}");
+    assert_eq!(
+        stored_access_token(&f.pool, connection_id).await,
+        "surviving-access-token"
+    );
+}
+
 /// A connection with no stored refresh token cannot be refreshed; that is a
 /// client-state error, still audited as a failure.
 #[tokio::test]

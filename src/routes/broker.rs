@@ -16,6 +16,7 @@ use crate::{
     repos::BrokerCredentialRepo,
     services::{IdentityAuditWriter, IdentityEvent},
     state::AppState,
+    util::safe_http::{read_json_body, MAX_OAUTH_RESPONSE_BYTES},
 };
 
 #[derive(Deserialize)]
@@ -111,7 +112,7 @@ pub async fn callback(
         .map_err(AppError::Internal)?
         .ok_or_else(|| AppError::BadRequest("invalid or expired broker state".into()))?;
     let provider = load_provider(&row.provider)?;
-    let token_resp: serde_json::Value = state
+    let resp = state
         .http
         .post(provider.token_url)
         .form(&[
@@ -123,10 +124,10 @@ pub async fn callback(
         .await
         .map_err(|e| AppError::Internal(e.into()))?
         .error_for_status()
-        .map_err(|e| AppError::BadRequest(e.to_string()))?
-        .json()
+        .map_err(|e| AppError::BadRequest(e.to_string()))?;
+    let token_resp = read_json_body(resp, MAX_OAUTH_RESPONSE_BYTES)
         .await
-        .map_err(|e| AppError::Internal(e.into()))?;
+        .map_err(AppError::Internal)?;
     let access = token_resp["access_token"]
         .as_str()
         .ok_or_else(|| AppError::BadRequest("token response missing access_token".into()))?;
@@ -249,7 +250,7 @@ async fn exchange_refresh_token(
         .ok_or(RefreshFailure::NoRefreshToken)?;
     let refresh_token = decrypt_to_string(refresh_ciphertext).map_err(RefreshFailure::Internal)?;
 
-    let token_resp: serde_json::Value = state
+    let resp = state
         .http
         .post(&provider.token_url)
         .form(&[
@@ -261,8 +262,8 @@ async fn exchange_refresh_token(
         .await
         .map_err(|e| RefreshFailure::Upstream(format!("token request failed: {e}")))?
         .error_for_status()
-        .map_err(|e| RefreshFailure::Upstream(format!("token endpoint returned {e}")))?
-        .json()
+        .map_err(|e| RefreshFailure::Upstream(format!("token endpoint returned {e}")))?;
+    let token_resp = read_json_body(resp, MAX_OAUTH_RESPONSE_BYTES)
         .await
         .map_err(|e| RefreshFailure::Upstream(format!("token response is not json: {e}")))?;
 
