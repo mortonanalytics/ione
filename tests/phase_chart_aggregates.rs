@@ -209,6 +209,19 @@ async fn chart_aggregates_cover_count_numeric_percentile_group_and_nonnumeric() 
     let resp = get_aggregates(
         &base,
         workspace_id,
+        &format!("{window}&op=percentile&bucket=day&value_pointer=/properties/mag&percentile=NaN"),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body: Value = resp.json().await.expect("json");
+    assert_eq!(
+        body["message"],
+        "percentile must be greater than 0 and <= 1"
+    );
+
+    let resp = get_aggregates(
+        &base,
+        workspace_id,
         &format!("{window}&op=group_by&bucket=day&group_by_pointer=/properties/type"),
     )
     .await;
