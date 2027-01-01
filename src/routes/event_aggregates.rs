@@ -113,7 +113,7 @@ pub async fn get_event_aggregates(
         "percentile" => {
             let value_path = required_pointer(query.value_pointer.as_deref(), "value_pointer")?;
             let pct = query.percentile.unwrap_or(0.95);
-            if pct <= 0.0 || pct > 1.0 {
+            if !(pct > 0.0 && pct <= 1.0) {
                 return Err(AppError::BadRequest(
                     "percentile must be greater than 0 and <= 1".into(),
                 ));
